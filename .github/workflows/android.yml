@@ -78,18 +78,39 @@ jobs:
           sed -i "s/^version\/name=.*/version\/name=\"${name}\"/" export_presets.cfg
           echo "name=${name}" >> "$GITHUB_OUTPUT"
 
+      - name: Preparar chave de assinatura
+        id: keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "path=$RUNNER_TEMP/release.jks" >> "$GITHUB_OUTPUT"
+            echo "user=$KEY_ALIAS" >> "$GITHUB_OUTPUT"
+            echo "kind=definitiva" >> "$GITHUB_OUTPUT"
+            echo "::add-mask::$KEYSTORE_PASS"
+            echo "Usando a chave definitiva dos secrets."
+          else
+            # Sem secrets: chave de TESTE versionada (android/test.keystore).
+            echo "path=$GITHUB_WORKSPACE/android/test.keystore" >> "$GITHUB_OUTPUT"
+            echo "user=mahjong" >> "$GITHUB_OUTPUT"
+            echo "kind=teste" >> "$GITHUB_OUTPUT"
+            echo "::warning::Secrets da chave não configurados; assinando com a chave de teste."
+          fi
+
       - name: Exportar APK
         env:
-          # Chave de TESTE versionada no repositório (android/test.keystore).
-          # Antes de publicar na Play Store, trocar por uma chave real em secrets.
-          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: ${{ github.workspace }}/android/test.keystore
-          GODOT_ANDROID_KEYSTORE_RELEASE_USER: mahjong
-          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: mahjong123
+          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: ${{ steps.keystore.outputs.path }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ steps.keystore.outputs.user }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'mahjong123' }}
         run: |
           mkdir -p build
           ~/godot/godot --headless --path . --export-release "Android" build/mahjong-solitaire.apk
           test -s build/mahjong-solitaire.apk
           ls -la build
+          rm -f "$RUNNER_TEMP/release.jks"
 
       - name: Publicar Release
         uses: softprops/action-gh-release@v2
@@ -97,7 +118,7 @@ jobs:
           tag_name: v${{ steps.version.outputs.name }}
           name: Mahjong Solitaire ${{ steps.version.outputs.name }}
           body: |
-            APK de teste gerado a partir do commit ${{ github.sha }}.
+            APK gerado a partir do commit ${{ github.sha }} (assinatura: chave ${{ steps.keystore.outputs.kind }}).
             No Android: baixe o arquivo `.apk` abaixo e abra para instalar.
             (Pode ser preciso permitir "instalar apps desconhecidos" para o navegador.)
           files: build/mahjong-solitaire.apk
