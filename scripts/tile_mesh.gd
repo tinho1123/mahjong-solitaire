@@ -10,13 +10,12 @@ const SURF_FACE := 2
 
 
 static func build(w: float, d: float, h: float, corner: float, top_bevel: float,
-		bottom_bevel: float, split: float, segs := 6) -> ArrayMesh:
+		bottom_bevel: float, split: float, segs := 6, steps := 4) -> ArrayMesh:
 	var hx := w / 2.0
 	var hz := d / 2.0
 	# Perfil vertical: [recuo, altura, normal_horizontal, normal_vertical]
 	var profile_back: Array = []
 	var profile_body: Array = []
-	var steps := 4
 	for k in steps + 1:
 		var t := PI / 2.0 * k / steps
 		profile_back.append([bottom_bevel - bottom_bevel * sin(t), bottom_bevel - bottom_bevel * cos(t), sin(t), -cos(t)])

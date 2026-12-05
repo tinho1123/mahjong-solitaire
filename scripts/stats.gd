@@ -91,14 +91,32 @@ static func daily_seed(date: String) -> int:
 	return int(date.replace("-", ""))
 
 
+static func _day_number(date: String) -> int:
+	return int(Time.get_unix_time_from_datetime_string(date + "T12:00:00") / 86400)
+
+
 static func daily_layout(date: String) -> String:
-	var unix := Time.get_unix_time_from_datetime_string(date + "T12:00:00")
-	return Layouts.IDS[int(unix / 86400) % Layouts.IDS.size()]
+	return Layouts.IDS[_day_number(date) % Layouts.IDS.size()]
+
+
+## Dias ímpares: Peças Douradas; pares: Clássico.
+static func daily_golden(date: String) -> bool:
+	return _day_number(date) % 2 == 1
 
 
 static func level_seed(level: int) -> int:
 	return 100003 * level + 17
 
 
+## Layouts do mais fácil ao mais difícil; novos entram a cada 12 níveis.
+const LEVEL_LAYOUTS := ["escada", "piramide", "diamante", "tartaruga", "colinas", "borboleta", "cruz", "torres", "fortaleza"]
+
+
 static func level_layout(level: int) -> String:
-	return Layouts.IDS[(level - 1) % Layouts.IDS.size()]
+	var pool: int = min(LEVEL_LAYOUTS.size(), 3 + (level - 1) / 12)
+	return LEVEL_LAYOUTS[(level - 1) % pool]
+
+
+## 0 no nível 1, 1 no nível 100.
+static func level_difficulty(level: int) -> float:
+	return float(level - 1) / float(LEVEL_COUNT - 1)

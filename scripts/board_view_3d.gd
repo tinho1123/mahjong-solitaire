@@ -21,7 +21,9 @@ const STATE_NORMAL := 0
 const STATE_SELECTED := 1
 const STATE_HINT := 2
 const STATE_DIM := 3
-const TINTS := [Color(1, 1, 1), Color(1.0, 0.86, 0.5), Color(0.7, 0.88, 1.0), Color(0.74, 0.74, 0.72)]
+const STATE_GOLD := 4
+const TINTS := [Color(1, 1, 1), Color(1.0, 0.86, 0.5), Color(0.7, 0.88, 1.0), Color(0.74, 0.74, 0.72), Color(1.0, 0.8, 0.4)]
+const GOLD_BODY := Color(0.96, 0.74, 0.26)
 
 var board: Board
 var dim_blocked := true
@@ -30,12 +32,18 @@ var hint_pair: Array = []
 var zoom := 1.0
 
 var _camera := Camera3D.new()
+var _sun: DirectionalLight3D
+var _gold_mat := StandardMaterial3D.new()
+var _gold_dim_mat := StandardMaterial3D.new()
+var high_quality := true
 var _tiles: Array[MeshInstance3D] = []
 var _face_textures: Array[Texture2D] = []
 var _face_mats := {}
 var _body_mats: Array = []
 var _back_mat := StandardMaterial3D.new()
 var _mesh: ArrayMesh
+var _mesh_high: ArrayMesh
+var _mesh_low: ArrayMesh
 var _env: Environment
 var _gradient := Gradient.new()
 var _face_bg := Color()
@@ -58,13 +66,35 @@ var _pinch_dist := 0.0
 
 func _ready() -> void:
 	_build_world()
-	_mesh = TileMesh.build(TILE_W - GAP, TILE_D - GAP, TILE_H, 0.16, 0.09, 0.05, TILE_H * 0.42)
+	_mesh_high = TileMesh.build(TILE_W - GAP, TILE_D - GAP, TILE_H, 0.16, 0.09, 0.05, TILE_H * 0.42, 6, 4)
+	_mesh_low = TileMesh.build(TILE_W - GAP, TILE_D - GAP, TILE_H, 0.16, 0.09, 0.05, TILE_H * 0.42, 2, 1)
+	_mesh = _mesh_high if high_quality else _mesh_low
 	_back_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	for t in TINTS:
 		var m := StandardMaterial3D.new()
 		m.cull_mode = BaseMaterial3D.CULL_DISABLED
 		_body_mats.append(m)
+	for gm in [_gold_mat, _gold_dim_mat]:
+		gm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		gm.metallic = 0.55
+		gm.roughness = 0.28
+	_gold_mat.albedo_color = GOLD_BODY
+	_gold_dim_mat.albedo_color = GOLD_BODY * TINTS[STATE_DIM]
 	textures_ready.emit()
+
+
+## Qualidade gráfica: baixa desliga sombras e antisserrilhado.
+func set_quality(high: bool) -> void:
+	high_quality = high
+	if _sun:
+		_sun.shadow_enabled = high
+	var vp := get_viewport()
+	vp.msaa_3d = Viewport.MSAA_2X if high else Viewport.MSAA_DISABLED
+	vp.scaling_3d_scale = 1.0 if high else 0.8
+	if _mesh_high:
+		_mesh = _mesh_high if high else _mesh_low
+		for mi in _tiles:
+			mi.mesh = _mesh
 
 
 ## Aplica conjunto de peças, mesa e números. Recria as texturas se preciso.
@@ -103,6 +133,7 @@ func _build_world() -> void:
 	add_child(we)
 
 	var sun := DirectionalLight3D.new()
+	_sun = sun
 	sun.rotation_degrees = Vector3(-48, -28, 0)
 	sun.light_energy = 0.95
 	sun.light_color = Color(1.0, 0.97, 0.9)
@@ -167,7 +198,7 @@ func _render_faces() -> void:
 
 
 func _face_mat(kind: int, state: int) -> StandardMaterial3D:
-	var key := kind * 4 + state
+	var key := kind * 8 + state
 	if not _face_mats.has(key):
 		var m := StandardMaterial3D.new()
 		m.albedo_texture = _face_textures[kind]
@@ -245,13 +276,60 @@ func refresh() -> void:
 		if state == STATE_SELECTED:
 			pos.y += LIFT
 		mi.position = pos
-		mi.set_surface_override_material(TileMesh.SURF_BODY, _body_mats[state])
-		mi.set_surface_override_material(TileMesh.SURF_FACE, _face_mat(board.kinds[i], state))
+		var is_gold := board.golden.size() == board.size() and board.golden[i] == 1
+		var body: Material = _body_mats[state]
+		var face_state := state
+		if is_gold:
+			body = _gold_dim_mat if state == STATE_DIM else _gold_mat
+			if state == STATE_NORMAL:
+				face_state = STATE_GOLD
+		mi.set_surface_override_material(TileMesh.SURF_BODY, body)
+		mi.set_surface_override_material(TileMesh.SURF_FACE, _face_mat(board.kinds[i], face_state))
+
+
+## Posição na tela do topo de uma peça (para efeitos de interface).
+func screen_pos(i: int) -> Vector2:
+	return _camera.unproject_position(_slot_pos(i) + Vector3(0, TILE_H, 0))
+
+
+func _sparkle(at: Vector3, gold: bool) -> void:
+	var p := CPUParticles3D.new()
+	p.one_shot = true
+	p.emitting = false
+	p.amount = 18 if high_quality else 8
+	p.lifetime = 0.6
+	p.explosiveness = 0.95
+	p.direction = Vector3.UP
+	p.spread = 70.0
+	p.initial_velocity_min = 1.8
+	p.initial_velocity_max = 3.6
+	p.gravity = Vector3(0, -6, 0)
+	p.scale_amount_min = 0.6
+	p.scale_amount_max = 1.2
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.12, 0.12)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mat.vertex_color_use_as_albedo = true
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	quad.material = mat
+	p.mesh = quad
+	var ramp := Gradient.new()
+	var c := Color(1.0, 0.82, 0.3) if gold else Color(1.0, 0.97, 0.85)
+	ramp.set_color(0, c)
+	ramp.set_color(1, Color(c, 0.0))
+	p.color_ramp = ramp
+	p.position = at
+	add_child(p)
+	p.emitting = true
+	get_tree().create_timer(1.2).timeout.connect(p.queue_free)
 
 
 func _animate_removal(i: int) -> void:
 	_removing[i] = true
 	var mi := _tiles[i]
+	_sparkle(mi.position + Vector3(0, TILE_H, 0), board.golden[i] == 1)
 	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 	tw.tween_property(mi, "position:y", mi.position.y + 2.2, 0.32)
 	tw.tween_property(mi, "scale", Vector3(0.2, 0.2, 0.2), 0.32)

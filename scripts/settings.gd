@@ -13,6 +13,16 @@ var music := false
 var timer := false
 var layout := "tartaruga"
 var tutorial_done := false
+## "auto", "alta" ou "baixa". No automático, auto_low guarda se já
+## detectamos que o aparelho precisa da qualidade baixa.
+var quality := "auto"
+var auto_low := false
+
+
+func high_quality() -> bool:
+	if quality == "auto":
+		return not auto_low
+	return quality == "alta"
 
 
 func load_file() -> void:
@@ -28,6 +38,8 @@ func load_file() -> void:
 	timer = cf.get_value("game", "timer", timer)
 	layout = cf.get_value("game", "layout", layout)
 	tutorial_done = cf.get_value("game", "tutorial_done", tutorial_done)
+	quality = cf.get_value("visual", "quality", quality)
+	auto_low = cf.get_value("visual", "auto_low", auto_low)
 
 
 func save_file() -> void:
@@ -41,4 +53,6 @@ func save_file() -> void:
 	cf.set_value("game", "timer", timer)
 	cf.set_value("game", "layout", layout)
 	cf.set_value("game", "tutorial_done", tutorial_done)
+	cf.set_value("visual", "quality", quality)
+	cf.set_value("visual", "auto_low", auto_low)
 	cf.save(PATH)

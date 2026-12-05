@@ -31,12 +31,14 @@ func _init() -> void:
 		var p: Array = b.solution[k]
 		v.tap(p[0])
 		v.tap(p[1])
-	await _frames(30)
-	var pairs := b.free_matching_pairs()
-	if not pairs.is_empty():
-		v.tap(pairs[0][0])
-	await _frames(3)
+	await _frames(4)
 	_shot("3_jogando")
+	scene._show_home()
+	await _frames(2)
+	scene._show_rewind()
+	await _frames(3)
+	_shot("3b_voltar_no_tempo")
+	scene._close_panel()
 
 	scene._show_settings()
 	await _frames(3)
@@ -62,11 +64,20 @@ func _init() -> void:
 	await _frames(5)
 	_shot("6_osso_piramide")
 
-	for id in ["fortaleza", "cruz", "colinas"]:
+	for id in ["fortaleza", "cruz", "colinas", "diamante", "torres", "escada", "borboleta"]:
 		scene._start("livre", id)
 		await _frames(5)
 		_shot("7_" + id)
 
+	scene._start("diario", "tartaruga", 0, "2026-12-05", 20261205, -1.0, true)
+	await _frames(5)
+	_shot("8a_dourado")
+	var t0 := Time.get_ticks_msec()
+	scene._start_level(60)
+	await _frames(3)
+	print("nível 60 preparado em %d ms" % (Time.get_ticks_msec() - t0))
+	await _frames(3)
+	_shot("8b_nivel60")
 	scene._show_levels()
 	await _frames(3)
 	_shot("8_niveis")
@@ -78,7 +89,7 @@ func _init() -> void:
 		v.selected = -1
 		v.tap(p[0])
 		v.tap(p[1])
-	await _frames(40)
+	await _frames(25)
 	_shot("9_vitoria_diario")
 	quit()
 

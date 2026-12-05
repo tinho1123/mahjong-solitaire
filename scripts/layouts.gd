@@ -3,13 +3,17 @@ extends RefCounted
 ## Layouts de tabuleiro. Coordenadas em meias-peças: cada peça ocupa
 ## [x, x+2) x [y, y+2) na sua camada z. Todos têm 144 posições.
 
-const IDS := ["tartaruga", "piramide", "fortaleza", "cruz", "colinas"]
+const IDS := ["tartaruga", "piramide", "fortaleza", "cruz", "colinas", "diamante", "torres", "escada", "borboleta"]
 const NAMES := {
 	"tartaruga": "Tartaruga",
 	"piramide": "Pirâmide",
 	"fortaleza": "Fortaleza",
 	"cruz": "Cruz",
 	"colinas": "Duas Colinas",
+	"diamante": "Diamante",
+	"torres": "Torres",
+	"escada": "Escada",
+	"borboleta": "Borboleta",
 }
 
 
@@ -23,6 +27,14 @@ static func get_slots(id: String) -> Array[Vector3i]:
 			return cross()
 		"colinas":
 			return two_hills()
+		"diamante":
+			return diamond()
+		"torres":
+			return towers()
+		"escada":
+			return stairs()
+		"borboleta":
+			return butterfly()
 	return turtle()
 
 
@@ -119,4 +131,78 @@ static func two_hills() -> Array[Vector3i]:
 	_rect(slots, 10, 11, 2, 3, 2)
 	slots.append(Vector3i(5, 5, 3))
 	slots.append(Vector3i(21, 5, 3))
+	return slots
+
+
+## Linhas centralizadas na coluna 7 (larguras pares).
+static func _centered_rows(slots: Array[Vector3i], first_row: int, widths: Array, z: int) -> void:
+	for k in widths.size():
+		var w: int = widths[k]
+		if w > 0:
+			_rect(slots, 7 - w / 2, 7 + w / 2 - 1, first_row + k, first_row + k, z)
+
+
+## Diamante: losango em quatro camadas, com pontas laterais.
+static func diamond() -> Array[Vector3i]:
+	var slots: Array[Vector3i] = []
+	_centered_rows(slots, 0, [2, 4, 6, 8, 10, 12, 12, 10, 8, 6, 4, 2], 0)
+	_rect(slots, 0, 0, 5, 6, 0)
+	_rect(slots, 13, 13, 5, 6, 0)
+	_centered_rows(slots, 2, [2, 4, 6, 8, 8, 6, 4, 2], 1)
+	_centered_rows(slots, 4, [2, 4, 4, 2], 2)
+	_centered_rows(slots, 5, [2, 2], 3)
+	return slots
+
+
+## Torres: quatro torres ligadas por muralhas.
+static func towers() -> Array[Vector3i]:
+	var slots: Array[Vector3i] = []
+	for origin in [Vector2i(0, 0), Vector2i(7, 0), Vector2i(0, 6), Vector2i(7, 6)]:
+		_rect(slots, origin.x, origin.x + 3, origin.y, origin.y + 3, 0)
+		var hx: int = origin.x * 2
+		var hy: int = origin.y * 2
+		for dy in [1, 3, 5]:
+			for dx in [1, 3, 5]:
+				slots.append(Vector3i(hx + dx, hy + dy, 1))
+		for dy in [2, 4]:
+			for dx in [2, 4]:
+				slots.append(Vector3i(hx + dx, hy + dy, 2))
+		slots.append(Vector3i(hx + 3, hy + 3, 3))
+	_rect(slots, 4, 6, 1, 2, 0)
+	_rect(slots, 4, 6, 7, 8, 0)
+	_rect(slots, 1, 2, 4, 5, 0)
+	_rect(slots, 8, 9, 4, 5, 0)
+	for y in [8, 10]:
+		for x in [9, 11]:
+			slots.append(Vector3i(x, y, 0))
+	return slots
+
+
+## Escada: três degraus subindo para a direita.
+static func stairs() -> Array[Vector3i]:
+	var slots: Array[Vector3i] = []
+	_rect(slots, 0, 11, 0, 5, 0)
+	_rect(slots, 4, 11, 0, 5, 1)
+	_rect(slots, 8, 11, 0, 5, 2)
+	return slots
+
+
+## Borboleta: asas em triângulo e corpo alto no meio.
+static func butterfly() -> Array[Vector3i]:
+	var slots: Array[Vector3i] = []
+	_rect(slots, 6, 7, 0, 9, 0)
+	var wing := [5, 4, 3, 2, 1, 1, 2, 3, 4, 5]
+	var wing_top := [3, 2, 1, 0, 0, 0, 0, 1, 2, 3]
+	for r in wing.size():
+		var w: int = wing[r]
+		_rect(slots, 6 - w, 5, r, r, 0)
+		_rect(slots, 8, 7 + w, r, r, 0)
+		var t: int = wing_top[r]
+		if t > 0:
+			_rect(slots, 6 - t, 5, r, r, 1)
+			_rect(slots, 8, 7 + t, r, r, 1)
+	_rect(slots, 6, 7, 1, 8, 1)
+	_rect(slots, 6, 7, 2, 7, 2)
+	_rect(slots, 6, 7, 3, 6, 3)
+	_rect(slots, 6, 7, 4, 5, 4)
 	return slots

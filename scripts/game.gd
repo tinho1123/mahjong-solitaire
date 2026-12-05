@@ -28,7 +28,15 @@ var undos_used := 0
 var shuffles_left := SHUFFLES_PER_GAME
 var finished := false
 var has_game := false
+var golden_mode := false
 
+# Medição de desempenho para a qualidade automática.
+const PERF_SAMPLE_SECONDS := 8.0
+const PERF_MIN_FPS := 42.0
+var _perf_time := 0.0
+var _perf_frames := 0
+
+var _layer: CanvasLayer
 var _root: Control
 var _top: PanelContainer
 var _bottom: PanelContainer
@@ -51,6 +59,7 @@ func _ready() -> void:
 	sfx.sound_on = settings.sound
 	add_child(view)
 	view.dim_blocked = settings.dim_blocked
+	view.set_quality(settings.high_quality())
 	view.pair_removed.connect(_on_pair_removed)
 	view.selection_changed.connect(func(): sfx.play("select"))
 	view.blocked_tap.connect(func(): sfx.play("invalid"))
@@ -67,13 +76,20 @@ func _ready() -> void:
 
 # ---------- Partida ----------
 
-func _setup_game(new_mode: String, new_layout: String, new_level: int, date: String, game_seed: int) -> void:
+func _setup_game(new_mode: String, new_layout: String, new_level: int, date: String, game_seed: int,
+		difficulty := -1.0, golden := false) -> void:
 	mode = new_mode
 	layout_id = new_layout
 	level = new_level
 	daily_date = date
+	golden_mode = golden
 	board.setup(Layouts.get_slots(layout_id))
-	board.new_game(game_seed)
+	if difficulty >= 0.0:
+		board.new_game_with_difficulty(game_seed, difficulty)
+	else:
+		board.new_game(game_seed)
+	if golden:
+		board.mark_golden(4)
 	seconds = 0.0
 	score = 0
 	combo = 0
@@ -86,10 +102,17 @@ func _setup_game(new_mode: String, new_layout: String, new_level: int, date: Str
 	_refresh()
 
 
-func _start(new_mode: String, new_layout: String, new_level := 0, date := "", game_seed := -1) -> void:
+func _start(new_mode: String, new_layout: String, new_level := 0, date := "", game_seed := -1,
+		difficulty := -1.0, golden := false) -> void:
 	if game_seed < 0:
 		game_seed = randi()
-	_setup_game(new_mode, new_layout, new_level, date, game_seed)
+	if difficulty >= 0.0:
+		_message("Preparando...", "Montando o tabuleiro do nível.", [])
+		await get_tree().process_frame
+		await get_tree().process_frame
+	_setup_game(new_mode, new_layout, new_level, date, game_seed, difficulty, golden)
+	_perf_time = 0.0
+	_perf_frames = 0
 	has_game = true
 	stats.played += 1
 	stats.save_file()
@@ -105,16 +128,17 @@ func _start(new_mode: String, new_layout: String, new_level := 0, date := "", ga
 
 func _start_daily() -> void:
 	var d := Stats.today()
-	_start("diario", Stats.daily_layout(d), 0, d, Stats.daily_seed(d))
+	_start("diario", Stats.daily_layout(d), 0, d, Stats.daily_seed(d), -1.0, Stats.daily_golden(d))
 
 
 func _start_level(n: int) -> void:
-	_start("nivel", Stats.level_layout(n), n, "", Stats.level_seed(n))
+	_start("nivel", Stats.level_layout(n), n, "", Stats.level_seed(n), Stats.level_difficulty(n))
 
 
 func _process(delta: float) -> void:
 	if finished or not has_game or _panel.visible:
 		return
+	_measure_performance(delta)
 	seconds += delta
 	if settings.timer:
 		_lbl_time.text = "Tempo  %s" % _fmt_time(seconds)
@@ -124,16 +148,41 @@ func _process(delta: float) -> void:
 		_save()
 
 
-func _on_pair_removed(_a: int, _b: int) -> void:
+## Nas primeiras jogadas, mede o FPS. No modo automático, se o aparelho
+## não aguentar, desliga sombras e antisserrilhado uma única vez.
+func _measure_performance(delta: float) -> void:
+	if settings.quality != "auto" or settings.auto_low or _perf_time >= PERF_SAMPLE_SECONDS:
+		return
+	_perf_time += delta
+	_perf_frames += 1
+	if _perf_time >= PERF_SAMPLE_SECONDS:
+		var fps := _perf_frames / _perf_time
+		if fps < PERF_MIN_FPS:
+			settings.auto_low = true
+			settings.save_file()
+			view.set_quality(false)
+			_toast("Gráficos ajustados para deixar o jogo mais fluido")
+
+
+func _on_pair_removed(a: int, b: int) -> void:
 	sfx.play("match")
 	if seconds - last_pair_time <= COMBO_WINDOW:
 		combo += 1
 	else:
 		combo = 0
 	last_pair_time = seconds
-	score += 10 + min(combo, 10) * 5
+	var gained: int = 10 + min(combo, 10) * 5
+	var golden_hit := board.golden[a] == 1 or board.golden[b] == 1
+	if golden_hit:
+		gained += 50
+	score += gained
+	var where := (view.screen_pos(a) + view.screen_pos(b)) / 2.0
+	var text := "+%d" % gained
+	if combo > 0:
+		text += "  Combo x%d" % (combo + 1)
+	_float_text(text, where, Color(1.0, 0.85, 0.35) if golden_hit or combo > 0 else TEXT)
 	_refresh()
-	if board.is_won():
+	if board.is_won() or (golden_mode and board.golden_remaining() == 0):
 		_win()
 	elif not board.has_moves():
 		_stuck()
@@ -152,7 +201,10 @@ func _win() -> void:
 		bonus = int(max(0.0, 900.0 - seconds))
 		score += bonus
 	var stars := _stars()
-	stats.record_win(layout_id, seconds)
+	if not golden_mode:
+		stats.record_win(layout_id, seconds)
+	else:
+		stats.won += 1
 	var title := "Você venceu!"
 	var actions: Array = []
 	match mode:
@@ -165,6 +217,8 @@ func _win() -> void:
 		"diario":
 			stats.record_daily(daily_date, stars)
 			title = "Desafio do dia concluído!"
+			if golden_mode:
+				title = "Peças douradas encontradas!"
 			actions.append(["Menu", _show_home])
 		_:
 			actions.append(["Jogar de novo", _start.bind("livre", layout_id)])
@@ -172,6 +226,7 @@ func _win() -> void:
 	stats.save_file()
 	_refresh()
 	sfx.play("win")
+	_confetti()
 	var lines := ["★".repeat(stars) + "☆".repeat(3 - stars), "%d pontos · %s" % [score, _fmt_time(seconds)]]
 	if bonus > 0:
 		lines.append("Bônus de tempo: %d" % bonus)
@@ -254,7 +309,9 @@ func _save() -> void:
 		"mode": mode, "layout": layout_id, "level": level, "date": daily_date,
 		"seed": board.seed_used,
 		"kinds": Array(board.kinds), "present": Array(board.present),
-		"history": board.history, "seconds": seconds, "score": score,
+		"history": board.history, "redo": board.redo_stack,
+		"golden": Array(board.golden), "golden_mode": golden_mode,
+		"seconds": seconds, "score": score,
 		"hints": hints_used, "undos": undos_used, "shuffles_left": shuffles_left,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
@@ -283,6 +340,13 @@ func _load() -> bool:
 	board.history = []
 	for p in data["history"]:
 		board.history.append([int(p[0]), int(p[1])])
+	board.redo_stack = []
+	for p in data.get("redo", []):
+		board.redo_stack.append([int(p[0]), int(p[1])])
+	golden_mode = data.get("golden_mode", false)
+	var g: Array = data.get("golden", [])
+	if g.size() == board.size():
+		board.golden = PackedByteArray(g)
 	seconds = float(data["seconds"])
 	score = int(data["score"])
 	hints_used = int(data["hints"])
@@ -308,6 +372,8 @@ func _mode_text() -> String:
 		"nivel":
 			return "Nível %d" % level
 		"diario":
+			if golden_mode:
+				return "Peças Douradas · faltam %d de %d" % [board.golden_remaining(), board.golden_total()]
 			return "Desafio do dia"
 	return Layouts.display_name(layout_id)
 
@@ -379,6 +445,7 @@ func _button(text: String, cb: Callable, parent: Control, height := 76) -> Butto
 
 func _build_ui() -> void:
 	var layer := CanvasLayer.new()
+	_layer = layer
 	add_child(layer)
 	_root = Control.new()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -490,6 +557,8 @@ func _show_home() -> void:
 		_label("Sequência de desafios: %d dia(s)" % streak, body, QUIET, 22)
 	if has_game:
 		_button("Continuar · %s" % _mode_text(), _close_panel, body)
+		if board.history.size() + board.redo_stack.size() > 0:
+			_button("Voltar no tempo", _show_rewind, body, 64)
 	_button("Novo jogo", _show_layouts, body)
 	_button(daily, _start_daily, body)
 	_button("Níveis · %d/%d" % [stats.level_stars.size(), Stats.LEVEL_COUNT], _show_levels, body)
@@ -564,8 +633,124 @@ func _show_settings() -> void:
 	_button("Sons: %s" % _onoff(settings.sound), _toggle.bind("sound"), body)
 	_button("Música: %s" % _onoff(settings.music), _toggle.bind("music"), body)
 	_button("Cronômetro: %s" % _onoff(settings.timer), _toggle.bind("timer"), body)
+	var q: String = {"auto": "Automático", "alta": "Alta", "baixa": "Baixa"}[settings.quality]
+	if settings.quality == "auto":
+		q += " (baixa)" if settings.auto_low else " (alta)"
+	_button("Gráficos: %s" % q, _cycle_quality, body)
 	_button("Como jogar", _show_tutorial, body, 64)
 	_button("Voltar", _show_home, body, 64)
+
+
+func _cycle_quality() -> void:
+	settings.quality = Themes.next_id(["auto", "alta", "baixa"], settings.quality)
+	if settings.quality == "auto":
+		settings.auto_low = false
+		_perf_time = 0.0
+		_perf_frames = 0
+	settings.save_file()
+	view.set_quality(settings.high_quality())
+	_show_settings()
+
+
+func _show_rewind() -> void:
+	var body := _open_panel("Voltar no tempo")
+	var total := board.history.size() + board.redo_stack.size()
+	var info := _label("", body)
+	var slider := HSlider.new()
+	slider.min_value = 0
+	slider.max_value = total
+	slider.step = 1
+	slider.value = board.history.size()
+	slider.custom_minimum_size = Vector2(_text_width(), 60)
+	body.add_child(slider)
+	var update := func(v: float):
+		var target := int(v)
+		var moved := false
+		while board.history.size() > target:
+			board.undo()
+			moved = true
+		while board.history.size() < target:
+			board.redo()
+		if moved:
+			undos_used += 1
+		info.text = "Jogada %d de %d · %d peças" % [board.history.size(), total, board.remaining()]
+		view.clear_marks()
+		_refresh()
+	slider.value_changed.connect(update)
+	update.call(slider.value)
+	_button("Continuar daqui", _finish_rewind, body)
+
+
+func _finish_rewind() -> void:
+	_close_panel()
+	sfx.play("undo")
+	_save()
+
+
+func _toast(text: String) -> void:
+	var l := Label.new()
+	l.text = text
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.add_theme_font_size_override("font_size", 22)
+	l.add_theme_stylebox_override("normal", _box(Color(0, 0, 0, 0.75), 18, 12))
+	var vp := get_viewport_rect().size
+	l.custom_minimum_size = Vector2(min(560.0, vp.x - 60.0), 0)
+	_root.add_child(l)
+	l.reset_size()
+	l.position = Vector2((vp.x - l.size.x) / 2.0, _top.size.y + 20)
+	var tw := create_tween()
+	tw.tween_interval(3.0)
+	tw.tween_property(l, "modulate:a", 0.0, 0.6)
+	tw.tween_callback(l.queue_free)
+
+
+func _float_text(text: String, at: Vector2, color: Color) -> void:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", 30)
+	l.add_theme_color_override("font_color", color)
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
+	l.add_theme_constant_override("outline_size", 8)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(l)
+	l.reset_size()
+	l.position = at - l.size / 2.0
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(l, "position:y", l.position.y - 90.0, 0.9).set_ease(Tween.EASE_OUT)
+	tw.tween_property(l, "modulate:a", 0.0, 0.9).set_delay(0.3)
+	tw.chain().tween_callback(l.queue_free)
+
+
+func _confetti() -> void:
+	var vp := get_viewport_rect().size
+	var p := CPUParticles2D.new()
+	p.one_shot = true
+	p.emitting = false
+	p.amount = 160 if view.high_quality else 60
+	p.lifetime = 3.2
+	p.explosiveness = 0.85
+	p.position = Vector2(vp.x / 2.0, -20)
+	p.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	p.emission_rect_extents = Vector2(vp.x / 2.0, 10)
+	p.direction = Vector2.DOWN
+	p.spread = 25.0
+	p.gravity = Vector2(0, 420)
+	p.initial_velocity_min = 120.0
+	p.initial_velocity_max = 420.0
+	p.angular_velocity_min = -360.0
+	p.angular_velocity_max = 360.0
+	p.scale_amount_min = 9.0
+	p.scale_amount_max = 16.0
+	var rainbow := Gradient.new()
+	rainbow.offsets = PackedFloat32Array([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
+	rainbow.colors = PackedColorArray([Color(0.95, 0.3, 0.3), Color(1.0, 0.75, 0.2), Color(0.35, 0.85, 0.4),
+		Color(0.3, 0.65, 1.0), Color(0.7, 0.4, 0.95), Color(1.0, 0.5, 0.8)])
+	p.color_initial_ramp = rainbow
+	_layer.add_child(p)
+	_layer.move_child(p, 0)
+	p.emitting = true
+	get_tree().create_timer(4.0).timeout.connect(p.queue_free)
 
 
 func _cycle_tile_set() -> void:

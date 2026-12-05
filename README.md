@@ -9,9 +9,13 @@ Cada push na `main` gera um APK novo em **[Releases](../../releases/latest)**. N
 ## O que já tem
 
 - Tabuleiro em 3D com iluminação, sombras e peças com bordas arredondadas
-- 5 layouts: Tartaruga, Pirâmide, Fortaleza, Cruz e Duas Colinas
+- 9 layouts: Tartaruga, Pirâmide, Fortaleza, Cruz, Duas Colinas, Diamante, Torres, Escada e Borboleta
 - Gerador que só cria tabuleiros solucionáveis (todos os layouts testados no CI)
-- Desafio do dia com sequência de dias, 100 níveis com estrelas e estatísticas
+- Desafio do dia (alterna Clássico e Peças Douradas) com sequência de dias
+- 100 níveis com dificuldade crescente: cada nível escolhe o tabuleiro pela taxa de vitória em jogadas aleatórias
+- Voltar no tempo: barra para desfazer e refazer até qualquer ponto da partida
+- Efeitos de brilho, texto de combo e confete na vitória
+- Gráficos automáticos: se o aparelho não aguentar, desliga sombras, usa peças mais leves e resolução 3D menor
 - Dica, Desfazer e Embaralhar (3 por partida, mantendo a solução)
 - 3 conjuntos de peças (marfim e jade, osso, madeira) e 3 mesas (feltro, noite, terracota)
 - Números nas peças opcional, cronômetro opcional, sons e música ambiente gerados por código
@@ -32,6 +36,18 @@ Cada push na `main` gera um APK novo em **[Releases](../../releases/latest)**. N
 | `scripts/board_view_3d.gd` | Tabuleiro 3D, câmera, toque, zoom |
 | `scripts/game.gd` | Tela da partida, HUD, salvar |
 | `tests/` | Testes da lógica e script de screenshots |
+
+## Ícone e tela de abertura
+
+Gerados com as peças 3D do próprio jogo:
+
+```bash
+xvfb-run godot --path . --rendering-driver opengl3 -s tools/render_brand.gd
+```
+
+## Desempenho
+
+`tests/perf.gd` mede o tempo de quadro nas qualidades alta e baixa.
 
 ## Rodando localmente
 

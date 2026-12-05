@@ -100,6 +100,44 @@ func _init() -> void:
 	var h := b.hint()
 	check(h.size() == 2 and b.can_pair(h[0], h[1]), "dica válida")
 
+	# Refazer.
+	b.new_game(11)
+	var q0: Array = b.solution[0]
+	var q1: Array = b.solution[1]
+	b.remove_pair(q0[0], q0[1])
+	b.remove_pair(q1[0], q1[1])
+	b.undo()
+	b.undo()
+	check(b.remaining() == 144 and b.redo_stack.size() == 2, "desfazer duas vezes")
+	b.redo()
+	check(b.remaining() == 142 and b.redo_stack.size() == 1, "refazer")
+	var free_now := b.free_matching_pairs()
+	b.remove_pair(free_now[0][0], free_now[0][1])
+	check(b.redo_stack.is_empty(), "jogada nova limpa o refazer")
+
+	# Peças douradas: 4 pares que pertencem à solução.
+	b.new_game(20261205)
+	b.mark_golden(4)
+	check(b.golden_total() == 8 and b.golden_remaining() == 8, "8 peças douradas")
+	var golden_ok := true
+	for i in b.size():
+		if b.golden[i] == 1:
+			var found := false
+			for p in b.solution:
+				if (p[0] == i or p[1] == i) and b.golden[p[0]] == 1 and b.golden[p[1]] == 1:
+					found = true
+			golden_ok = golden_ok and found
+	check(golden_ok, "douradas formam pares da solução")
+
+	# Dificuldade: fácil deve ter taxa de vitória aleatória >= difícil.
+	var t1 := Time.get_ticks_msec()
+	b.new_game_with_difficulty(500, 0.0)
+	var easy := b.playout_win_rate(30, 1)
+	b.new_game_with_difficulty(500, 1.0)
+	var hard := b.playout_win_rate(30, 1)
+	print("dificuldade: fácil %.2f, difícil %.2f (%d ms)" % [easy, hard, Time.get_ticks_msec() - t1])
+	check(easy >= hard, "fácil deve vencer mais em jogadas aleatórias")
+
 	print("%d seeds geradas em %d ms (%.1f ms/seed)" % [count, gen_ms, float(gen_ms) / count])
 	if failures == 0:
 		print("OK: todos os testes passaram")
