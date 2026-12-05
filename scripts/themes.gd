@@ -1,55 +1,26 @@
 class_name Themes
 extends RefCounted
-## Conjuntos de peças e mesas.
+## Conjuntos de peças e mesas (cenários). "stars" = estrelas para desbloquear.
 
-const TILE_SET_IDS := ["jade", "osso", "madeira"]
+const TILE_SET_IDS := ["jade", "osso", "contraste", "madeira", "rubi", "obsidiana"]
 const TILE_SETS := {
-	"jade": {
-		"name": "Marfim e jade",
-		"face": Color(0.985, 0.965, 0.91),
-		"body": Color(0.93, 0.89, 0.8),
-		"back": Color(0.09, 0.47, 0.38),
-		"roughness": 0.32,
-	},
-	"osso": {
-		"name": "Osso",
-		"face": Color(0.995, 0.985, 0.955),
-		"body": Color(0.95, 0.92, 0.86),
-		"back": Color(0.7, 0.55, 0.36),
-		"roughness": 0.45,
-	},
-	"madeira": {
-		"name": "Madeira",
-		"face": Color(0.97, 0.92, 0.82),
-		"body": Color(0.8, 0.6, 0.38),
-		"back": Color(0.33, 0.19, 0.1),
-		"roughness": 0.6,
-	},
+	"jade": {"face": Color(0.985, 0.965, 0.91), "body": Color(0.93, 0.89, 0.8), "back": Color(0.09, 0.47, 0.38), "roughness": 0.32, "stars": 0},
+	"osso": {"face": Color(0.995, 0.985, 0.955), "body": Color(0.95, 0.92, 0.86), "back": Color(0.7, 0.55, 0.36), "roughness": 0.45, "stars": 0},
+	"contraste": {"face": Color(1, 1, 1), "body": Color(0.86, 0.86, 0.86), "back": Color(0.05, 0.05, 0.08), "roughness": 0.5, "stars": 0, "contrast": true},
+	"madeira": {"face": Color(0.97, 0.92, 0.82), "body": Color(0.8, 0.6, 0.38), "back": Color(0.33, 0.19, 0.1), "roughness": 0.6, "stars": 30},
+	"rubi": {"face": Color(0.99, 0.96, 0.92), "body": Color(0.95, 0.9, 0.84), "back": Color(0.62, 0.06, 0.12), "roughness": 0.3, "stars": 80},
+	"obsidiana": {"face": Color(0.96, 0.95, 0.92), "body": Color(0.16, 0.16, 0.19), "back": Color(0.05, 0.05, 0.06), "roughness": 0.2, "stars": 150},
 }
 
-const TABLE_IDS := ["feltro", "noite", "terracota"]
+## pattern: 0 feltro, 1 madeira, 2 areia, 3 pedra
+## particles: none, fireflies, petals, lanterns
+const TABLE_IDS := ["feltro", "noite", "terracota", "jardim", "templo"]
 const TABLES := {
-	"feltro": {
-		"name": "Feltro verde",
-		"center": Color(0.075, 0.3, 0.2),
-		"edge": Color(0.015, 0.075, 0.05),
-		"panel": Color(0.04, 0.16, 0.11, 0.94),
-		"button": Color(0.13, 0.36, 0.26),
-	},
-	"noite": {
-		"name": "Noite azul",
-		"center": Color(0.09, 0.17, 0.34),
-		"edge": Color(0.015, 0.03, 0.08),
-		"panel": Color(0.03, 0.06, 0.15, 0.94),
-		"button": Color(0.14, 0.24, 0.45),
-	},
-	"terracota": {
-		"name": "Terracota",
-		"center": Color(0.4, 0.19, 0.11),
-		"edge": Color(0.1, 0.04, 0.025),
-		"panel": Color(0.16, 0.07, 0.04, 0.94),
-		"button": Color(0.45, 0.22, 0.13),
-	},
+	"feltro": {"center": Color(0.075, 0.3, 0.2), "edge": Color(0.015, 0.075, 0.05), "panel": Color(0.04, 0.16, 0.11, 0.94), "button": Color(0.13, 0.36, 0.26), "pattern": 0, "particles": "none", "stars": 0},
+	"noite": {"center": Color(0.09, 0.17, 0.34), "edge": Color(0.015, 0.03, 0.08), "panel": Color(0.03, 0.06, 0.15, 0.94), "button": Color(0.14, 0.24, 0.45), "pattern": 0, "particles": "fireflies", "stars": 0},
+	"terracota": {"center": Color(0.42, 0.21, 0.13), "edge": Color(0.1, 0.04, 0.025), "panel": Color(0.16, 0.07, 0.04, 0.94), "button": Color(0.45, 0.22, 0.13), "pattern": 3, "particles": "none", "stars": 20},
+	"jardim": {"center": Color(0.66, 0.6, 0.47), "edge": Color(0.2, 0.2, 0.15), "panel": Color(0.16, 0.18, 0.13, 0.94), "button": Color(0.33, 0.4, 0.28), "pattern": 2, "particles": "petals", "stars": 60},
+	"templo": {"center": Color(0.36, 0.12, 0.07), "edge": Color(0.06, 0.02, 0.015), "panel": Color(0.14, 0.04, 0.03, 0.94), "button": Color(0.5, 0.14, 0.08), "pattern": 1, "particles": "lanterns", "stars": 120},
 }
 
 
@@ -61,6 +32,24 @@ static func table(id: String) -> Dictionary:
 	return TABLES.get(id, TABLES["feltro"])
 
 
+static func tile_set_name(id: String) -> String:
+	return I18n.t("ts_" + id)
+
+
+static func table_name(id: String) -> String:
+	return I18n.t("tb_" + id)
+
+
 static func next_id(ids: Array, current: String) -> String:
 	var i := ids.find(current)
 	return ids[(i + 1) % ids.size()]
+
+
+## Próximo item desbloqueado (pula os que exigem mais estrelas).
+static func next_unlocked(ids: Array, defs: Dictionary, current: String, stars: int) -> String:
+	var i := ids.find(current)
+	for k in range(1, ids.size() + 1):
+		var id: String = ids[(i + k) % ids.size()]
+		if defs[id]["stars"] <= stars:
+			return id
+	return current

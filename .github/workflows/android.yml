@@ -88,7 +88,7 @@ jobs:
           if [ -n "$KEYSTORE_B64" ]; then
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
             echo "path=$RUNNER_TEMP/release.jks" >> "$GITHUB_OUTPUT"
-            echo "user=$KEY_ALIAS" >> "$GITHUB_OUTPUT"
+            echo "user=${KEY_ALIAS:-mahjong}" >> "$GITHUB_OUTPUT"
             echo "kind=definitiva" >> "$GITHUB_OUTPUT"
             echo "::add-mask::$KEYSTORE_PASS"
             echo "Usando a chave definitiva dos secrets."
@@ -107,19 +107,34 @@ jobs:
           GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'mahjong123' }}
         run: |
           mkdir -p build
-          ~/godot/godot --headless --path . --export-release "Android" build/mahjong-solitaire.apk
-          test -s build/mahjong-solitaire.apk
-          ls -la build
+          ~/godot/godot --headless --path . --export-release "Android" build/jade-lantern.apk
+          test -s build/jade-lantern.apk
           rm -f "$RUNNER_TEMP/release.jks"
+
+      - name: APK de transição (chave de teste)
+        # Enquanto houver instalações com a chave de teste: este APK instala
+        # por cima delas, para o jogador exportar o progresso antes de trocar.
+        if: steps.keystore.outputs.kind == 'definitiva'
+        env:
+          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: ${{ github.workspace }}/android/test.keystore
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: mahjong
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: mahjong123
+        run: |
+          ~/godot/godot --headless --path . --export-release "Android" build/jade-lantern-transicao.apk
+          test -s build/jade-lantern-transicao.apk
+          ls -la build
 
       - name: Publicar Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.name }}
-          name: Mahjong Solitaire ${{ steps.version.outputs.name }}
+          name: Jade Lantern ${{ steps.version.outputs.name }}
           body: |
             APK gerado a partir do commit ${{ github.sha }} (assinatura: chave ${{ steps.keystore.outputs.kind }}).
-            No Android: baixe o arquivo `.apk` abaixo e abra para instalar.
+            No Android: baixe `jade-lantern.apk` e abra para instalar.
             (Pode ser preciso permitir "instalar apps desconhecidos" para o navegador.)
-          files: build/mahjong-solitaire.apk
+
+            Vindo de uma versão com a chave de teste? Instale `jade-lantern-transicao.apk` por cima,
+            use Ajustes > Backup do progresso > Exportar, desinstale, instale `jade-lantern.apk` e importe.
+          files: build/*.apk
           make_latest: true

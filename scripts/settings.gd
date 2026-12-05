@@ -3,6 +3,8 @@ extends RefCounted
 ## Preferências do jogador, salvas em user://config.cfg.
 
 const PATH := "user://config.cfg"
+const KEYS := ["tile_set", "table", "show_numbers", "dim_blocked", "sound", "music", "timer", "layout",
+	"tutorial_done", "quality", "auto_low", "lang", "large_tiles", "big_text", "vibrate"]
 
 var tile_set := "jade"
 var table := "feltro"
@@ -17,6 +19,10 @@ var tutorial_done := false
 ## detectamos que o aparelho precisa da qualidade baixa.
 var quality := "auto"
 var auto_low := false
+var lang := ""
+var large_tiles := false
+var big_text := false
+var vibrate := true
 
 
 func high_quality() -> bool:
@@ -25,34 +31,35 @@ func high_quality() -> bool:
 	return quality == "alta"
 
 
+func to_dict() -> Dictionary:
+	var d := {}
+	for k in KEYS:
+		d[k] = get(k)
+	return d
+
+
+func from_dict(d: Dictionary) -> void:
+	for k in KEYS:
+		if d.has(k) and typeof(d[k]) == typeof(get(k)):
+			set(k, d[k])
+
+
 func load_file() -> void:
 	var cf := ConfigFile.new()
-	if cf.load(PATH) != OK:
-		return
-	tile_set = cf.get_value("visual", "tile_set", tile_set)
-	table = cf.get_value("visual", "table", table)
-	show_numbers = cf.get_value("visual", "show_numbers", show_numbers)
-	dim_blocked = cf.get_value("visual", "dim_blocked", dim_blocked)
-	sound = cf.get_value("audio", "sound", sound)
-	music = cf.get_value("audio", "music", music)
-	timer = cf.get_value("game", "timer", timer)
-	layout = cf.get_value("game", "layout", layout)
-	tutorial_done = cf.get_value("game", "tutorial_done", tutorial_done)
-	quality = cf.get_value("visual", "quality", quality)
-	auto_low = cf.get_value("visual", "auto_low", auto_low)
+	if cf.load(PATH) == OK:
+		from_dict(cf.get_value("ajustes", "tudo", {}))
+		# Formato antigo (até a versão 0.3).
+		for section in ["visual", "audio", "game"]:
+			if cf.has_section(section):
+				for k in cf.get_section_keys(section):
+					if KEYS.has(k) and typeof(cf.get_value(section, k)) == typeof(get(k)):
+						set(k, cf.get_value(section, k))
+	if lang == "":
+		lang = I18n.detect()
+	I18n.lang = lang
 
 
 func save_file() -> void:
 	var cf := ConfigFile.new()
-	cf.set_value("visual", "tile_set", tile_set)
-	cf.set_value("visual", "table", table)
-	cf.set_value("visual", "show_numbers", show_numbers)
-	cf.set_value("visual", "dim_blocked", dim_blocked)
-	cf.set_value("audio", "sound", sound)
-	cf.set_value("audio", "music", music)
-	cf.set_value("game", "timer", timer)
-	cf.set_value("game", "layout", layout)
-	cf.set_value("game", "tutorial_done", tutorial_done)
-	cf.set_value("visual", "quality", quality)
-	cf.set_value("visual", "auto_low", auto_low)
+	cf.set_value("ajustes", "tudo", to_dict())
 	cf.save(PATH)

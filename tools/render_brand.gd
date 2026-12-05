@@ -173,9 +173,9 @@ func _render_splash(size: Vector2i) -> Image:
 	root.add_child(vp)
 	_scene(vp, 0.35)
 	var title := Label.new()
-	title.text = "Mahjong Solitaire"
+	title.text = "Jade Lantern"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 92)
+	title.add_theme_font_size_override("font_size", 104)
 	title.add_theme_color_override("font_color", Color(0.97, 0.8, 0.36))
 	title.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.5))
 	title.add_theme_constant_override("shadow_offset_y", 4)
@@ -183,7 +183,7 @@ func _render_splash(size: Vector2i) -> Image:
 	title.size = Vector2(size.x, 120)
 	vp.add_child(title)
 	var sub := Label.new()
-	sub.text = "Sempre com solução"
+	sub.text = "Mahjong Solitaire"
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.add_theme_font_size_override("font_size", 44)
 	sub.add_theme_color_override("font_color", Color(0.85, 0.9, 0.85, 0.85))

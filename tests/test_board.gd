@@ -23,7 +23,7 @@ func _init() -> void:
 	var count := 300 if args.is_empty() else int(args[0])
 	# Todos os layouts: 144 posições únicas, sem sobreposição na mesma
 	# camada, peças de cima apoiadas, e gerador sempre solucionável.
-	for id in Layouts.IDS:
+	for id in Layouts.all_ids():
 		var slots := Layouts.get_slots(id)
 		check(slots.size() == 144, "%s deve ter 144 posições, tem %d" % [id, slots.size()])
 		for i in slots.size():
@@ -137,6 +137,46 @@ func _init() -> void:
 	var hard := b.playout_win_rate(30, 1)
 	print("dificuldade: fácil %.2f, difícil %.2f (%d ms)" % [easy, hard, Time.get_ticks_msec() - t1])
 	check(easy >= hard, "fácil deve vencer mais em jogadas aleatórias")
+
+	# Desafios diários: 3 por dia, determinísticos, tipos distintos.
+	var c1 := Stats.challenges_for("2026-12-05")
+	var c2 := Stats.challenges_for("2026-12-05")
+	check(c1.size() == 3 and c1 == c2, "3 desafios determinísticos por dia")
+	var types := {}
+	for c in c1:
+		types[c["type"]] = true
+		check(Layouts.all_ids().has(c["layout"]), "layout do desafio existe")
+	check(types.size() == 3, "tipos de desafio distintos")
+	check(Stats.days_in_month(2026, 2) == 28 and Stats.days_in_month(2028, 2) == 29 and Stats.days_in_month(2026, 12) == 31, "dias no mês")
+
+	# Estatísticas, sequência, medalha e backup.
+	var st := Stats.new()
+	var today := Stats.today()
+	st.record_daily(today, 0, 3)
+	st.record_daily(Stats._day_offset(today, -1), 1, 2)
+	check(st.current_streak() == 2, "sequência de 2 dias")
+	check(st.day_count(today) == 1, "contagem do dia")
+	st.record_level(1, 3)
+	st.record_win("tartaruga", 120.0)
+	check(st.total_stars() == 8, "estrelas: níveis + desafios = 8, deu %d" % st.total_stars())
+	var got := st.check_achievements({"clean_win": true})
+	check(got.has("first") and got.has("clean"), "conquistas básicas")
+	var cfg := Settings.new()
+	cfg.tile_set = "osso"
+	cfg.lang = "es"
+	var code := st.export_code(cfg)
+	var st2 := Stats.new()
+	var cfg2 := Settings.new()
+	check(st2.import_code(code, cfg2), "importar backup")
+	check(st2.total_stars() == 8 and st2.won == 1 and cfg2.tile_set == "osso" and cfg2.lang == "es", "backup preserva dados")
+	check(not st2.import_code("lixo", cfg2), "backup inválido é recusado")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Stats.PATH))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Settings.PATH))
+
+	# Textos: as 3 línguas têm as mesmas chaves.
+	for l in I18n.LANGS:
+		for k in I18n.STRINGS["pt"]:
+			check(I18n.STRINGS[l].has(k), "tradução faltando: %s.%s" % [l, k])
 
 	print("%d seeds geradas em %d ms (%.1f ms/seed)" % [count, gen_ms, float(gen_ms) / count])
 	if failures == 0:

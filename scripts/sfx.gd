@@ -4,13 +4,14 @@ extends Node
 
 const RATE := 22050
 const MUSIC_RATE := 22050
-const MUSIC_SECONDS := 48.0
 
 var sound_on := true
 var _streams := {}
 var _players: Array[AudioStreamPlayer] = []
 var _music := AudioStreamPlayer.new()
-var _music_stream: AudioStreamWAV
+var _music_streams := {}
+var _track := 0
+var _rendering_track := 0
 var _music_task := -1
 var _music_data := PackedByteArray()
 var _music_wanted := false
@@ -21,7 +22,7 @@ func _ready() -> void:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		_players.append(p)
-	_music.volume_db = -9.0
+	_music.volume_db = -7.0
 	add_child(_music)
 	_streams["select"] = _make(_select_sample, 0.07)
 	_streams["match"] = _make(_match_sample, 0.55)
@@ -43,32 +44,42 @@ func play(name: String) -> void:
 	_players[0].play()
 
 
-func set_music(on: bool) -> void:
+## Liga/desliga a música. track: 0 = Jardim (alegre), 1 = Noite (calma).
+func set_music(on: bool, track := -1) -> void:
+	if track >= 0 and track != _track:
+		_track = track
+		if _music_streams.has(track):
+			_music.stream = _music_streams[track]
+			if on:
+				_music.play()
 	_music_wanted = on
 	if not on:
 		_music.stop()
 		return
-	if _music_stream:
+	if _music_streams.has(_track):
+		if _music.stream != _music_streams[_track]:
+			_music.stream = _music_streams[_track]
 		if not _music.playing:
 			_music.play()
 		return
 	if _music_task == -1:
-		_music_task = WorkerThreadPool.add_task(_render_music)
+		_rendering_track = _track
+		_music_task = WorkerThreadPool.add_task(_render_music.bind(_track))
 
 
 func _process(_delta: float) -> void:
 	if _music_task != -1 and WorkerThreadPool.is_task_completed(_music_task):
 		WorkerThreadPool.wait_for_task_completion(_music_task)
 		_music_task = -1
-		_music_stream = AudioStreamWAV.new()
-		_music_stream.format = AudioStreamWAV.FORMAT_16_BITS
-		_music_stream.mix_rate = MUSIC_RATE
-		_music_stream.data = _music_data
-		_music_stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		_music_stream.loop_end = _music_data.size() / 2
-		_music.stream = _music_stream
+		var st := AudioStreamWAV.new()
+		st.format = AudioStreamWAV.FORMAT_16_BITS
+		st.mix_rate = MUSIC_RATE
+		st.data = _music_data
+		st.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		st.loop_end = _music_data.size() / 2
+		_music_streams[_rendering_track] = st
 		if _music_wanted:
-			_music.play()
+			set_music(true)
 
 
 func _make(fn: Callable, seconds: float) -> AudioStreamWAV:
@@ -136,38 +147,80 @@ func _win_sample(t: float) -> float:
 	return v
 
 
-## Música calma: pulsos de notas pentatônicas sobre um acorde suave.
-func _render_music() -> void:
-	var n := int(MUSIC_RATE * MUSIC_SECONDS)
+## Corda dedilhada (Karplus-Strong) somada ao buffer.
+static func _pluck(buf: PackedFloat32Array, start: int, freq: float, seconds: float, gain: float, rng: RandomNumberGenerator) -> void:
+	var period := int(MUSIC_RATE / freq)
+	if period < 2:
+		return
+	var ring := PackedFloat32Array()
+	ring.resize(period)
+	for k in period:
+		ring[k] = rng.randf_range(-1.0, 1.0)
+	var n := int(seconds * MUSIC_RATE)
+	var idx := 0
+	var decay := 0.4985
+	for k in n:
+		var p := start + k
+		if p >= buf.size():
+			break
+		var nxt := (idx + 1) % period
+		var v: float = (ring[idx] + ring[nxt]) * decay
+		ring[idx] = v
+		buf[p] += v * gain
+		idx = nxt
+
+
+## Duas faixas no estilo pentatônico, com melodia em frases, baixo,
+## acorde suave de fundo e um eco curto.
+func _render_music(track: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2026 + track * 17
+	var bpm := 84.0 if track == 0 else 66.0
+	var beat := 60.0 / bpm
+	var bars := 16
+	var seconds := bars * 4 * beat
+	var n := int(MUSIC_RATE * seconds)
 	var buf := PackedFloat32Array()
 	buf.resize(n)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 2026
-	var scale := [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25]
-	var chords := [[130.81, 196.0, 261.63], [110.0, 164.81, 220.0], [146.83, 220.0, 293.66], [98.0, 146.83, 196.0]]
-	# Acordes de fundo (12 s cada, com entrada e saída suaves).
-	var chord_len := MUSIC_SECONDS / chords.size()
-	for i in n:
-		var t := float(i) / MUSIC_RATE
-		var ci := int(t / chord_len) % chords.size()
-		var local := fmod(t, chord_len)
-		var env: float = min(1.0, local / 2.0) * min(1.0, (chord_len - local) / 2.0)
-		var v := 0.0
-		for f in chords[ci]:
-			v += sin(TAU * f * t) * 0.05 + sin(TAU * f * 2.003 * t) * 0.015
-		buf[i] = v * env
-	# Notas dedilhadas.
-	var t0 := 0.5
-	while t0 < MUSIC_SECONDS - 2.5:
-		var f: float = scale[rng.randi_range(0, scale.size() - 1)]
-		var start := int(t0 * MUSIC_RATE)
-		var length := int(2.4 * MUSIC_RATE)
-		for k in length:
-			if start + k >= n:
-				break
-			var s := float(k) / MUSIC_RATE
-			buf[start + k] += (sin(TAU * f * s) + sin(TAU * f * 2.0 * s) * 0.25) * exp(-s * 2.2) * 0.12
-		t0 += rng.randf_range(0.6, 1.4)
+	var root := 196.0 if track == 0 else 220.0
+	# Escala pentatônica (maior na faixa 0, menor na 1), duas oitavas.
+	var steps := [0, 2, 4, 7, 9] if track == 0 else [0, 3, 5, 7, 10]
+	var scale: Array = []
+	for octave in 3:
+		for st in steps:
+			scale.append(root * pow(2.0, octave + st / 12.0))
+	var progression := [0, 3, 4, 2] if track == 0 else [0, 2, 3, 1]
+	var degree := 5
+	for bar in bars:
+		var chord_root: int = progression[bar % progression.size()]
+		var bar_start := bar * 4 * beat
+		# Baixo: tônica do acorde no 1º tempo e quinta no 3º.
+		_pluck(buf, int(bar_start * MUSIC_RATE), scale[chord_root] / 2.0, 3.0, 0.22, rng)
+		_pluck(buf, int((bar_start + 2 * beat) * MUSIC_RATE), scale[(chord_root + 3) % 5] / 2.0, 2.5, 0.14, rng)
+		# Melodia: frases de 4 compassos, a última nota volta para a tônica.
+		var rhythm: Array = [[0, 1, 2, 3], [0, 1.5, 2, 3], [0, 0.5, 1, 2, 3], [0, 2]][rng.randi_range(0, 3)]
+		if bar % 4 == 3:
+			rhythm = [0, 2]
+		for b in rhythm:
+			degree = clamp(degree + rng.randi_range(-2, 2), 2, scale.size() - 2)
+			if bar % 4 == 3 and b == 2:
+				degree = 5
+			var t: float = bar_start + b * beat
+			_pluck(buf, int(t * MUSIC_RATE), scale[degree], 2.2, 0.2, rng)
+		# Fundo: acorde de senos bem baixo.
+		var c_start := int(bar_start * MUSIC_RATE)
+		var c_len := int(4 * beat * MUSIC_RATE)
+		for k in c_len:
+			var tt := float(k) / MUSIC_RATE
+			var env: float = min(1.0, tt / 0.8) * min(1.0, (4 * beat - tt) / 0.8)
+			var v := 0.0
+			for off in [0, 2, 4]:
+				v += sin(TAU * scale[chord_root + off] * 0.5 * tt)
+			buf[c_start + k] += v * 0.018 * env
+	# Eco curto.
+	var delay := int(0.33 * MUSIC_RATE)
+	for i in range(delay, n):
+		buf[i] += buf[i - delay] * 0.28
 	_music_data.resize(n * 2)
 	for i in n:
-		_music_data.encode_s16(i * 2, int(clamp(buf[i], -1.0, 1.0) * 30000))
+		_music_data.encode_s16(i * 2, int(clamp(buf[i] * 2.1, -1.0, 1.0) * 30000))

@@ -1,8 +1,9 @@
 extends SceneTree
-## Abre o jogo, passa pelas telas principais e salva screenshots em /tmp/shots.
+## Passa pelas telas principais e salva screenshots em /tmp/shots.
 ## Uso: xvfb-run godot --path . --rendering-driver opengl3 -s tests/screenshot.gd -- LARGURA ALTURA
 
 var tag := ""
+var scene: Node
 
 
 func _init() -> void:
@@ -13,17 +14,23 @@ func _init() -> void:
 	DirAccess.make_dir_recursive_absolute("/tmp/shots")
 	for f in ["user://partida.json", "user://config.cfg", "user://stats.cfg"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
+	# Configuração fixa: português e qualidade alta, para comparar imagens.
+	var cfg := Settings.new()
+	cfg.lang = "pt"
+	cfg.quality = "alta"
+	cfg.save_file()
 	root.size = Vector2i(w, h)
-	var scene: Node = load("res://scenes/main.tscn").instantiate()
+	scene = load("res://scenes/main.tscn").instantiate()
 	root.add_child(scene)
 	await _frames(15)
-	_shot("1_menu")
+	_shot("01_menu")
 
 	scene._start("livre", "tartaruga")
-	await _frames(5)
-	_shot("2_tutorial")
+	await _frames(12)
+	_shot("02_entrada_tutorial")
 	scene._close_panel()
 	scene.settings.tutorial_done = true
+	await _frames(40)
 
 	var b: Board = scene.board
 	var v: BoardView3D = scene.view
@@ -32,66 +39,81 @@ func _init() -> void:
 		v.tap(p[0])
 		v.tap(p[1])
 	await _frames(4)
-	_shot("3_jogando")
-	scene._show_home()
+	_shot("03_jogando_combo")
+
+	await _panel("_show_settings", "04_ajustes")
+	await _panel("_show_daily", "05_desafios", [Stats.today()])
+	scene.stats.record_daily(Stats.today(), 0, 3)
+	scene.stats.record_daily(Stats._day_offset(Stats.today(), -2), 1, 2)
+	await _panel("_show_calendar", "06_calendario", [0, 0])
+	scene.stats.won = 1
+	scene.stats.check_achievements({"clean_win": true})
+	await _panel("_show_achievements", "07_conquistas")
+	await _panel("_show_rewards", "08_recompensas")
+	await _panel("_show_backup", "09_backup")
+	scene._do_export()
 	await _frames(2)
-	scene._show_rewind()
-	await _frames(3)
-	_shot("3b_voltar_no_tempo")
-	scene._close_panel()
+	_shot("09b_backup_exportado")
+	await _panel("_show_layouts", "10_layouts")
 
-	scene._show_settings()
-	await _frames(3)
-	_shot("4_ajustes")
+	var themes := [["madeira", "jardim", true], ["obsidiana", "templo", false], ["contraste", "noite", false], ["rubi", "terracota", false]]
+	var layouts := ["coracao", "arena", "ampulheta", "pilares"]
+	for i in themes.size():
+		var t: Array = themes[i]
+		await v.apply_theme(t[0], t[1], t[2])
+		scene.settings.table = t[1]
+		scene._apply_hud_theme()
+		scene._start("livre", layouts[i])
+		await _frames(60)
+		_shot("11_tema_%s_%s" % [t[0], t[1]])
 
-	scene.settings.tile_set = "madeira"
-	scene.settings.table = "noite"
-	scene.settings.show_numbers = true
-	scene.settings.timer = true
-	await v.apply_theme("madeira", "noite", true)
+	await v.apply_theme("jade", "feltro", false)
+	scene.settings.table = "feltro"
 	scene._apply_hud_theme()
-	scene._close_panel()
-	scene._refresh()
-	await _frames(5)
-	_shot("5_madeira_noite")
+	var day := "2026-12-05"
+	var list := Stats.challenges_for(day)
+	for k in 3:
+		scene._start_challenge(day, k)
+		await _frames(50)
+		_shot("12_desafio_%s" % list[k]["type"])
 
-	scene.settings.tile_set = "osso"
-	scene.settings.table = "terracota"
-	scene.settings.show_numbers = false
-	await v.apply_theme("osso", "terracota", false)
-	scene._apply_hud_theme()
-	scene._start("livre", "piramide")
-	await _frames(5)
-	_shot("6_osso_piramide")
-
-	for id in ["fortaleza", "cruz", "colinas", "diamante", "torres", "escada", "borboleta"]:
-		scene._start("livre", id)
-		await _frames(5)
-		_shot("7_" + id)
-
-	scene._start("diario", "tartaruga", 0, "2026-12-05", 20261205, -1.0, true)
-	await _frames(5)
-	_shot("8a_dourado")
-	var t0 := Time.get_ticks_msec()
 	scene._start_level(60)
-	await _frames(3)
-	print("nível 60 preparado em %d ms" % (Time.get_ticks_msec() - t0))
-	await _frames(3)
-	_shot("8b_nivel60")
-	scene._show_levels()
-	await _frames(3)
-	_shot("8_niveis")
+	await _frames(70)
+	_shot("13_nivel60")
 
-	scene._start_daily()
+	for lang in ["en", "es"]:
+		I18n.lang = lang
+		scene.settings.lang = lang
+		scene._refresh()
+		scene._show_home()
+		await _frames(3)
+		_shot("14_menu_%s" % lang)
+	I18n.lang = "pt"
+	scene.settings.lang = "pt"
+
+	scene.settings.big_text = true
+	scene.settings.large_tiles = true
+	v.large_tiles = true
+	scene._apply_hud_theme()
+	scene._start("livre", "tartaruga")
+	await _frames(60)
+	_shot("15_acessibilidade")
+
 	var bd: Board = scene.board
 	for k in bd.solution.size():
 		var p: Array = bd.solution[k]
 		v.selected = -1
 		v.tap(p[0])
 		v.tap(p[1])
-	await _frames(25)
-	_shot("9_vitoria_diario")
+	await _frames(45)
+	_shot("16_vitoria")
 	quit()
+
+
+func _panel(method: String, name: String, args := []) -> void:
+	scene.callv(method, args)
+	await _frames(3)
+	_shot(name)
 
 
 func _frames(n: int) -> void:

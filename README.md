@@ -1,25 +1,25 @@
-# Mahjong Solitaire
+# Jade Lantern: Mahjong Solitaire
 
-Mahjong Solitaire clássico para Android, feito em [Godot 4.5](https://godotengine.org). Todo tabuleiro gerado tem solução.
+Mahjong Solitaire clássico em 3D para Android, feito em [Godot 4.5](https://godotengine.org). Todo tabuleiro gerado tem solução.
 
 ## Como testar
 
-Cada push na `main` gera um APK novo em **[Releases](../../releases/latest)**. No celular Android, baixe o `.apk` e abra para instalar.
+Cada push na `main` gera um APK novo em **[Releases](../../releases/latest)**. No celular Android, baixe o `jade-lantern.apk` e abra para instalar.
 
 ## O que já tem
 
-- Tabuleiro em 3D com iluminação, sombras e peças com bordas arredondadas
-- 9 layouts: Tartaruga, Pirâmide, Fortaleza, Cruz, Duas Colinas, Diamante, Torres, Escada e Borboleta
-- Gerador que só cria tabuleiros solucionáveis (todos os layouts testados no CI)
-- Desafio do dia (alterna Clássico e Peças Douradas) com sequência de dias
-- 100 níveis com dificuldade crescente: cada nível escolhe o tabuleiro pela taxa de vitória em jogadas aleatórias
-- Voltar no tempo: barra para desfazer e refazer até qualquer ponto da partida
-- Efeitos de brilho, texto de combo e confete na vitória
-- Gráficos automáticos: se o aparelho não aguentar, desliga sombras, usa peças mais leves e resolução 3D menor
-- Dica, Desfazer e Embaralhar (3 por partida, mantendo a solução)
-- 3 conjuntos de peças (marfim e jade, osso, madeira) e 3 mesas (feltro, noite, terracota)
-- Números nas peças opcional, cronômetro opcional, sons e música ambiente gerados por código
-- Tutorial na primeira partida, partida salva automaticamente, zoom com dois dedos
+- Tabuleiro 3D desenhado com MultiMesh (3 chamadas de desenho), iluminação, sombras e peças arredondadas
+- 20 layouts, todos validados no CI para sempre terem solução
+- 3 desafios por dia (Clássico, Peças Douradas, Contra o tempo, Sem ajuda) e calendário com medalhas mensais
+- 100 níveis com dificuldade crescente
+- 16 conquistas e recompensas: conjuntos de peças e cenários liberados por estrelas
+- 6 conjuntos de peças (incluindo alto contraste) e 5 cenários animados (vaga-lumes, pétalas, lanternas)
+- Português, inglês e espanhol
+- Acessibilidade: alto contraste, números nas peças, peças grandes, texto grande, vibração
+- Música de cordas dedilhadas e sons gerados por código
+- Voltar no tempo, entrada animada das peças, combo com tremor de câmera, confete e câmera girando na vitória
+- Backup do progresso por código (sem servidor)
+- Gráficos automáticos para aparelhos fracos
 
 ## Estrutura
 
@@ -30,6 +30,8 @@ Cada push na `main` gera um APK novo em **[Releases](../../releases/latest)**. N
 | `scripts/themes.gd` | Conjuntos de peças e mesas |
 | `scripts/settings.gd`, `scripts/stats.gd` | Ajustes, estatísticas, níveis e desafio do dia |
 | `scripts/sfx.gd` | Sons e música sintetizados |
+| `scripts/i18n.gd` | Textos em português, inglês e espanhol |
+| `assets/layouts.json`, `tools/gen_layouts.py` | Layouts extras e o gerador que os valida |
 | `scripts/tile_mesh.gd` | Malha 3D da peça |
 | `scripts/tiles.gd` | Tipos de peça e regras de par |
 | `scripts/tile_painter.gd` | Desenho das faces |
@@ -58,6 +60,6 @@ godot --headless --path . -s tests/test_board.gd -- 1000
 
 ## Assinatura
 
-`android/test.keystore` é uma chave **apenas para testes**. Antes da Play Store, o build passa a usar uma chave real guardada em GitHub Secrets.
+Com os secrets `ANDROID_KEYSTORE_BASE64` e `ANDROID_KEYSTORE_PASSWORD` (e opcionalmente `ANDROID_KEY_ALIAS`, padrão `mahjong`), o APK é assinado com a chave definitiva. Sem eles, usa `android/test.keystore`, que é **apenas para testes**.
 
 A fonte das peças é um subconjunto da Noto Serif CJK (licença SIL OFL).

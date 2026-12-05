@@ -3,7 +3,8 @@ extends RefCounted
 ## Layouts de tabuleiro. Coordenadas em meias-peças: cada peça ocupa
 ## [x, x+2) x [y, y+2) na sua camada z. Todos têm 144 posições.
 
-const IDS := ["tartaruga", "piramide", "fortaleza", "cruz", "colinas", "diamante", "torres", "escada", "borboleta"]
+const BUILTIN := ["tartaruga", "piramide", "fortaleza", "cruz", "colinas", "diamante", "torres", "escada", "borboleta"]
+const EXTRA_PATH := "res://assets/layouts.json"
 const NAMES := {
 	"tartaruga": "Tartaruga",
 	"piramide": "Pirâmide",
@@ -17,7 +18,38 @@ const NAMES := {
 }
 
 
+## Todos os ids: os 9 em código + os do assets/layouts.json.
+static var IDS: Array = []
+static var _extra := {}
+
+
+static func _ensure_loaded() -> void:
+	if not IDS.is_empty():
+		return
+	IDS = BUILTIN.duplicate()
+	var f := FileAccess.open(EXTRA_PATH, FileAccess.READ)
+	if f == null:
+		return
+	var data = JSON.parse_string(f.get_as_text())
+	if typeof(data) != TYPE_DICTIONARY:
+		return
+	for id in data:
+		_extra[id] = data[id]
+		IDS.append(id)
+
+
+static func all_ids() -> Array:
+	_ensure_loaded()
+	return IDS
+
+
 static func get_slots(id: String) -> Array[Vector3i]:
+	_ensure_loaded()
+	if _extra.has(id):
+		var out: Array[Vector3i] = []
+		for p in _extra[id]["slots"]:
+			out.append(Vector3i(int(p[0]), int(p[1]), int(p[2])))
+		return out
 	match id:
 		"piramide":
 			return pyramid()
@@ -39,7 +71,11 @@ static func get_slots(id: String) -> Array[Vector3i]:
 
 
 static func display_name(id: String) -> String:
-	return NAMES.get(id, id)
+	_ensure_loaded()
+	if _extra.has(id):
+		var names: Dictionary = _extra[id]["name"]
+		return names.get(I18n.lang, names.get("pt", id))
+	return I18n.t("layout_" + id)
 
 
 ## Adiciona um retângulo de peças (colunas e linhas em peças inteiras).
