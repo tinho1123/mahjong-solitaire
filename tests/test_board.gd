@@ -21,14 +21,33 @@ func replay_solution(b: Board) -> bool:
 func _init() -> void:
 	var args := OS.get_cmdline_user_args()
 	var count := 300 if args.is_empty() else int(args[0])
+	# Todos os layouts: 144 posições únicas, sem sobreposição na mesma
+	# camada, peças de cima apoiadas, e gerador sempre solucionável.
+	for id in Layouts.IDS:
+		var slots := Layouts.get_slots(id)
+		check(slots.size() == 144, "%s deve ter 144 posições, tem %d" % [id, slots.size()])
+		for i in slots.size():
+			var a := slots[i]
+			var supported := a.z == 0
+			for j in slots.size():
+				if i == j:
+					continue
+				var c := slots[j]
+				var overlap: bool = abs(a.x - c.x) < 2 and abs(a.y - c.y) < 2
+				if overlap and a.z == c.z:
+					check(false, "%s: peças sobrepostas em %s e %s" % [id, a, c])
+				if overlap and c.z == a.z - 1:
+					supported = true
+			check(supported, "%s: peça flutuando em %s" % [id, a])
+		var lb := Board.new()
+		lb.setup(slots)
+		var t0 := Time.get_ticks_msec()
+		for s in count:
+			check(lb.new_game(s), "%s seed %d: gerador falhou" % [id, s])
+			check(replay_solution(lb), "%s seed %d: sem solução" % [id, s])
+		print("%-10s %d seeds em %d ms" % [id, count, Time.get_ticks_msec() - t0])
+
 	var layout := Layouts.turtle()
-	check(layout.size() == 144, "Tartaruga deve ter 144 posições, tem %d" % layout.size())
-
-	var unique := {}
-	for s in layout:
-		unique[s] = true
-	check(unique.size() == 144, "posições repetidas no layout")
-
 	var b := Board.new()
 	b.setup(layout)
 

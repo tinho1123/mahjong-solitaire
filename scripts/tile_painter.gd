@@ -42,27 +42,50 @@ func _glyph(ci: CanvasItem, text: String, center: Vector2, size: int, color: Col
 	ci.draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
 
 
-func paint(ci: CanvasItem, kind: int, r: Rect2) -> void:
+const INDEX_LABELS := ["L", "S", "O", "N", "Vm", "Vd", "Br"]
+
+
+## Etiqueta curta para o modo "números nas peças".
+static func index_label(kind: int) -> String:
+	if kind < Tiles.WINDS:
+		return str(kind % 9 + 1)
+	if kind < Tiles.FLOWERS:
+		return INDEX_LABELS[kind - Tiles.WINDS]
+	return ""
+
+
+func paint(ci: CanvasItem, kind: int, r: Rect2, show_index := false) -> void:
+	_paint_face(ci, kind, r)
+	var label := index_label(kind)
+	if show_index and label != "":
+		var f := ThemeDB.fallback_font
+		var size := int(r.size.x * 0.3)
+		var pos := r.position + Vector2(-r.size.x * 0.04, size * 0.78)
+		ci.draw_string_outline(f, pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, size, int(size * 0.28), Color(1, 1, 1, 0.95))
+		ci.draw_string(f, pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(0.15, 0.15, 0.2))
+
+
+func _paint_face(ci: CanvasItem, kind: int, r: Rect2) -> void:
 	var w := r.size.x
 	var h := r.size.y
 	if kind < Tiles.CIRCLES:
 		var n := kind - Tiles.CHARACTERS
-		_glyph(ci, CJK_NUMBERS[n], Vector2(r.get_center().x, r.position.y + h * 0.3), int(w * 0.62), INK)
-		_glyph(ci, "萬", Vector2(r.get_center().x, r.position.y + h * 0.72), int(w * 0.62), RED)
+		_glyph(ci, CJK_NUMBERS[n], Vector2(r.get_center().x, r.position.y + h * 0.28), int(w * 0.74), INK)
+		_glyph(ci, "萬", Vector2(r.get_center().x, r.position.y + h * 0.73), int(w * 0.74), RED)
 	elif kind < Tiles.BAMBOO:
 		_paint_circles(ci, kind - Tiles.CIRCLES + 1, r)
 	elif kind < Tiles.WINDS:
 		_paint_bamboo(ci, kind - Tiles.BAMBOO + 1, r)
 	elif kind < Tiles.DRAGONS:
-		_glyph(ci, WIND_CHARS[kind - Tiles.WINDS], r.get_center(), int(w * 0.8), INK)
+		_glyph(ci, WIND_CHARS[kind - Tiles.WINDS], r.get_center(), int(w * 0.98), INK)
 	elif kind == Tiles.DRAGONS:
-		_glyph(ci, "中", r.get_center(), int(w * 0.85), RED)
+		_glyph(ci, "中", r.get_center(), int(w * 1.0), RED)
 	elif kind == Tiles.DRAGONS + 1:
-		_glyph(ci, "發", r.get_center(), int(w * 0.85), GREEN)
+		_glyph(ci, "發", r.get_center(), int(w * 1.0), GREEN)
 	elif kind == Tiles.DRAGONS + 2:
-		var inner := r.grow(-w * 0.12)
-		ci.draw_rect(inner, BLUE, false, max(2.0, w * 0.07))
-		ci.draw_rect(inner.grow(-w * 0.12), BLUE, false, max(1.0, w * 0.035))
+		var inner := r.grow(-w * 0.06)
+		ci.draw_rect(inner, BLUE, false, max(2.0, w * 0.09))
+		ci.draw_rect(inner.grow(-w * 0.14), BLUE, false, max(1.0, w * 0.045))
 	elif kind < Tiles.SEASONS:
 		var i := kind - Tiles.FLOWERS
 		_paint_bonus(ci, FLOWER_CHARS[i], FLOWER_COLORS[i], i + 1, r, true)
@@ -73,7 +96,7 @@ func paint(ci: CanvasItem, kind: int, r: Rect2) -> void:
 
 func _paint_circles(ci: CanvasItem, n: int, r: Rect2) -> void:
 	var w := r.size.x
-	var radius := w * (0.34 if n == 1 else 0.19 if n <= 4 else 0.15 if n <= 6 else 0.125)
+	var radius := w * (0.4 if n == 1 else 0.22 if n <= 4 else 0.18 if n <= 6 else 0.15)
 	var colors := [BLUE, GREEN, RED]
 	var i := 0
 	for p in PATTERNS[n - 1]:
@@ -90,15 +113,15 @@ func _paint_bamboo(ci: CanvasItem, n: int, r: Rect2) -> void:
 	var h := r.size.y
 	if n == 1:
 		var c := r.get_center()
-		var stick := Rect2(c.x - w * 0.09, r.position.y + h * 0.12, w * 0.18, h * 0.76)
+		var stick := Rect2(c.x - w * 0.12, r.position.y + h * 0.1, w * 0.24, h * 0.8)
 		ci.draw_rect(stick, GREEN)
 		for k in 3:
 			var y := stick.position.y + stick.size.y * (0.25 + 0.25 * k)
 			ci.draw_line(Vector2(stick.position.x, y), Vector2(stick.end.x, y), Color(0.95, 0.95, 0.85), max(1.0, w * 0.03))
 		ci.draw_circle(Vector2(c.x, stick.position.y), w * 0.12, RED)
 		return
-	var sw := w * (0.11 if n <= 6 else 0.09)
-	var sh := h * (0.3 if n <= 2 else 0.22 if n <= 6 else 0.17)
+	var sw := w * (0.15 if n <= 6 else 0.12)
+	var sh := h * (0.34 if n <= 2 else 0.25 if n <= 6 else 0.19)
 	var i := 0
 	for p in PATTERNS[n - 1]:
 		var c := r.position + Vector2(p.x * w, p.y * h)
@@ -118,5 +141,5 @@ func _paint_bonus(ci: CanvasItem, ch: String, col: Color, num: int, r: Rect2, fl
 			ci.draw_circle(c + Vector2(cos(a), sin(a)) * w * 0.22, w * 0.15, Color(col, 0.25))
 	else:
 		ci.draw_circle(c, w * 0.36, Color(col, 0.18))
-	_glyph(ci, ch, c, int(w * 0.6), col)
+	_glyph(ci, ch, c, int(w * 0.78), col)
 	ci.draw_string(font, r.position + Vector2(w * 0.08, r.size.y * 0.2), str(num), HORIZONTAL_ALIGNMENT_LEFT, -1, int(w * 0.24), col)

@@ -8,21 +8,28 @@ Cada push na `main` gera um APK novo em **[Releases](../../releases/latest)**. N
 
 ## O que já tem
 
-- Layout Tartaruga com 144 peças, desenhadas por código
-- Gerador que só cria tabuleiros solucionáveis (testado com 10.000 seeds)
+- Tabuleiro em 3D com iluminação, sombras e peças com bordas arredondadas
+- 5 layouts: Tartaruga, Pirâmide, Fortaleza, Cruz e Duas Colinas
+- Gerador que só cria tabuleiros solucionáveis (todos os layouts testados no CI)
+- Desafio do dia com sequência de dias, 100 níveis com estrelas e estatísticas
 - Dica, Desfazer e Embaralhar (3 por partida, mantendo a solução)
-- Pontuação com combo, tempo, estrelas e partida salva automaticamente
-- Zoom com dois dedos e arrasto, modo retrato e paisagem
+- 3 conjuntos de peças (marfim e jade, osso, madeira) e 3 mesas (feltro, noite, terracota)
+- Números nas peças opcional, cronômetro opcional, sons e música ambiente gerados por código
+- Tutorial na primeira partida, partida salva automaticamente, zoom com dois dedos
 
 ## Estrutura
 
 | Pasta | Conteúdo |
 | --- | --- |
 | `scripts/board.gd` | Regras, gerador, dica, embaralhar. Sem dependência de UI |
-| `scripts/layouts.gd` | Posições dos layouts |
+| `scripts/layouts.gd` | Posições dos 5 layouts |
+| `scripts/themes.gd` | Conjuntos de peças e mesas |
+| `scripts/settings.gd`, `scripts/stats.gd` | Ajustes, estatísticas, níveis e desafio do dia |
+| `scripts/sfx.gd` | Sons e música sintetizados |
+| `scripts/tile_mesh.gd` | Malha 3D da peça |
 | `scripts/tiles.gd` | Tipos de peça e regras de par |
 | `scripts/tile_painter.gd` | Desenho das faces |
-| `scripts/board_view.gd` | Tabuleiro na tela, toque, zoom |
+| `scripts/board_view_3d.gd` | Tabuleiro 3D, câmera, toque, zoom |
 | `scripts/game.gd` | Tela da partida, HUD, salvar |
 | `tests/` | Testes da lógica e script de screenshots |
 
