@@ -110,18 +110,6 @@ jobs:
           ~/godot/godot --headless --path . --export-release "Android" build/jade-lantern.apk
           test -s build/jade-lantern.apk
           rm -f "$RUNNER_TEMP/release.jks"
-
-      - name: APK de transição (chave de teste)
-        # Enquanto houver instalações com a chave de teste: este APK instala
-        # por cima delas, para o jogador exportar o progresso antes de trocar.
-        if: steps.keystore.outputs.kind == 'definitiva'
-        env:
-          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: ${{ github.workspace }}/android/test.keystore
-          GODOT_ANDROID_KEYSTORE_RELEASE_USER: mahjong
-          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: mahjong123
-        run: |
-          ~/godot/godot --headless --path . --export-release "Android" build/jade-lantern-transicao.apk
-          test -s build/jade-lantern-transicao.apk
           ls -la build
 
       - name: Publicar Release
@@ -133,8 +121,5 @@ jobs:
             APK gerado a partir do commit ${{ github.sha }} (assinatura: chave ${{ steps.keystore.outputs.kind }}).
             No Android: baixe `jade-lantern.apk` e abra para instalar.
             (Pode ser preciso permitir "instalar apps desconhecidos" para o navegador.)
-
-            Vindo de uma versão com a chave de teste? Instale `jade-lantern-transicao.apk` por cima,
-            use Ajustes > Backup do progresso > Exportar, desinstale, instale `jade-lantern.apk` e importe.
-          files: build/*.apk
+          files: build/jade-lantern.apk
           make_latest: true
