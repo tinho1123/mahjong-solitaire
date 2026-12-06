@@ -173,6 +173,43 @@ func _init() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Stats.PATH))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Settings.PATH))
 
+	# Monetização: carteira, compras, passe e regras de anúncio.
+	var sh := Shop.new()
+	sh.install_day = "2000-01-01"
+	sh.grant("pack_small")
+	check(sh.hints == 15 and sh.shuffles == 5, "pacote pequeno entrega dicas e embaralhamentos")
+	check(sh.spend("hints") and sh.hints == 14, "gastar dica da carteira")
+	check(not sh.owns("remove_ads") and not sh.ads_removed(), "sem compra, com anúncios")
+	sh.games_since_ad = 5
+	check(not sh.should_interstitial(2), "sem tela cheia antes de 5 vitórias")
+	check(sh.should_interstitial(10), "tela cheia liberada depois das regras")
+	sh.games_since_ad = 1
+	check(not sh.should_interstitial(10), "no máximo 1 a cada 3 partidas")
+	sh.games_since_ad = 5
+	sh.last_rewarded = Shop.now()
+	check(not sh.should_interstitial(10), "nada de tela cheia logo após recompensa")
+	sh.last_rewarded = 0
+	sh.install_day = Stats.today()
+	check(not sh.should_interstitial(10), "nada de tela cheia no primeiro dia")
+	sh.install_day = "2000-01-01"
+	sh.grant("remove_ads")
+	check(sh.ads_removed() and not sh.should_interstitial(10), "remover anúncios tira a tela cheia")
+	var sp := Shop.new()
+	sp.grant("lantern_pass")
+	check(sp.pass_active() and sp.ads_removed(), "passe ativo tira anúncios")
+	check(sp.hints == Shop.PASS_DAILY_HINTS and not sp.claim_pass_bonus(), "bônus do passe só 1 vez por dia")
+	check(Themes.is_unlocked(Themes.TILE_SETS, "lanterna", 0, sp) and not Themes.is_unlocked(Themes.TILE_SETS, "lanterna", 999, sh), "peças do passe exigem passe")
+	check(not Themes.is_unlocked(Themes.TABLES, "imperial", 999, null), "tema pago não sai com estrelas")
+	var st3 := Stats.new()
+	var code3 := st3.export_code(Settings.new(), sp.to_dict())
+	var st4 := Stats.new()
+	check(st4.import_code(code3, Settings.new()) and int(st4.last_import_extra.get("hints", 0)) == Shop.PASS_DAILY_HINTS, "backup leva a carteira")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Shop.PATH))
+	sh.free()
+	sp.free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Stats.PATH))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Settings.PATH))
+
 	# Textos: as 3 línguas têm as mesmas chaves.
 	for l in I18n.LANGS:
 		for k in I18n.STRINGS["pt"]:

@@ -12,7 +12,7 @@ func _init() -> void:
 	var h := 1280 if args.size() < 2 else int(args[1])
 	tag = "%dx%d" % [w, h]
 	DirAccess.make_dir_recursive_absolute("/tmp/shots")
-	for f in ["user://partida.json", "user://config.cfg", "user://stats.cfg"]:
+	for f in ["user://partida.json", "user://config.cfg", "user://stats.cfg", "user://loja.cfg"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
 	# Configuração fixa: português e qualidade alta, para comparar imagens.
 	var cfg := Settings.new()
@@ -107,6 +107,30 @@ func _init() -> void:
 		v.tap(p[1])
 	await _frames(45)
 	_shot("16_vitoria")
+
+	# Monetização (modo teste).
+	await _panel("_show_shop", "17_loja")
+	scene._start_level(2)
+	await _frames(30)
+	scene.free_hints_left = 0
+	scene._refresh()
+	await _panel("_offer_hints", "18_sem_dicas")
+	scene._close_panel()
+	scene.shop.show_rewarded()
+	await _frames(20)
+	_shot("19_anuncio_teste")
+	for c in scene.shop._layer.get_children():
+		c.queue_free()
+	scene.shop._busy = false
+	await _frames(5)
+	var bl: Board = scene.board
+	for k in bl.solution.size():
+		var p: Array = bl.solution[k]
+		v.selected = -1
+		v.tap(p[0])
+		v.tap(p[1])
+	await _frames(45)
+	_shot("20_vitoria_nivel")
 	quit()
 
 

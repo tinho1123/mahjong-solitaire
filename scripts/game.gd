@@ -19,6 +19,7 @@ var stats := Stats.new()
 var board := Board.new()
 var view := BoardView3D.new()
 var sfx := Sfx.new()
+var shop := Shop.new()
 
 # Partida atual
 var mode := "livre"          # livre | nivel | diario
@@ -32,6 +33,10 @@ var last_pair_time := -100.0
 var hints_used := 0
 var undos_used := 0
 var shuffles_left := SHUFFLES_PER_GAME
+var free_hints_left := Shop.FREE_HINTS_PER_GAME
+var extra_shuffles_used := 0  # embaralhamentos da carteira ou de anúncio
+var bonus_time := 0.0         # tempo extra ganho com anúncio
+var time_ad_used := false
 var finished := false
 var has_game := false
 
@@ -58,6 +63,7 @@ var _btn_hint: Button
 var _btn_undo: Button
 var _btn_shuffle: Button
 var _badge_shuffle: Label
+var _badge_hint: Label
 var _power_labels: Array = []
 var _dim: ColorRect
 var _home: Control
@@ -80,6 +86,9 @@ func _ready() -> void:
 	settings.load_file()
 	stats.load_file()
 	add_child(sfx)
+	add_child(shop)
+	shop.changed.connect(_refresh)
+	_check_premium_themes()
 	sfx.sound_on = settings.sound
 	add_child(view)
 	view.dim_blocked = settings.dim_blocked
@@ -132,7 +141,17 @@ func _no_aids() -> bool:
 
 
 func _time_limit() -> float:
-	return Stats.TIMED_MINUTES * 60.0 if _ctype() == "tempo" else 0.0
+	return Stats.TIMED_MINUTES * 60.0 + bonus_time if _ctype() == "tempo" else 0.0
+
+
+## Ajudas usadas na partida (contam para as estrelas).
+func _aids() -> int:
+	return hints_used + undos_used + (SHUFFLES_PER_GAME - shuffles_left) + extra_shuffles_used
+
+
+## Dicas e embaralhamentos limitados só quando a monetização está ligada.
+func _limited() -> bool:
+	return Shop.enabled()
 
 
 # ---------- Partida ----------
@@ -157,6 +176,10 @@ func _setup_game(new_mode: String, new_layout: String, new_level: int, ch: Dicti
 	hints_used = 0
 	undos_used = 0
 	shuffles_left = SHUFFLES_PER_GAME
+	free_hints_left = Shop.FREE_HINTS_PER_GAME
+	extra_shuffles_used = 0
+	bonus_time = 0.0
+	time_ad_used = false
 	finished = false
 	_best_combo = 0
 	view.set_board(board)
@@ -281,7 +304,7 @@ func _on_pair_removed(a: int, b: int) -> void:
 
 
 func _stars() -> int:
-	var aids := hints_used + undos_used + (SHUFFLES_PER_GAME - shuffles_left)
+	var aids := _aids()
 	return 3 if aids == 0 else 2 if aids <= 3 else 1
 
 
@@ -293,7 +316,7 @@ func _win() -> void:
 		bonus = int(max(0.0, 900.0 - seconds))
 		score += bonus
 	var stars := _stars()
-	var aids := hints_used + undos_used + (SHUFFLES_PER_GAME - shuffles_left)
+	var aids := _aids()
 	var ctx := {"clean_win": aids == 0, "fast_win": seconds < 300.0 and board.is_won()}
 	stats.record_win(layout_id, seconds)
 	var title := I18n.t("you_won")
@@ -320,6 +343,9 @@ func _win() -> void:
 			actions.append([I18n.t("menu"), _show_home])
 	var new_ach := stats.check_achievements(ctx)
 	stats.save_file()
+	shop.note_game_finished()
+	for a in actions:
+		a[1] = _with_break.bind(a[1])
 	_refresh()
 	sfx.play("win")
 	_buzz(180)
@@ -345,7 +371,11 @@ func _win() -> void:
 		reward_title = I18n.t("stars_total_fmt", [stats.total_stars()])
 	if mode == "diario":
 		reward_sub += " · " + I18n.t("streak_fmt", [stats.current_streak()])
-	_show_victory(stars, subtitle, actions, reward_title, reward_sub)
+	var gained := stats.total_stars() - stars_before
+	var ad_bonus: Array = []
+	if Shop.enabled() and gained > 0:
+		ad_bonus = [I18n.t("ad_double_fmt", [gained]), _double_stars.bind(gained)]
+	_show_victory(stars, subtitle, actions, reward_title, reward_sub, ad_bonus)
 	for id in new_ach:
 		_toast(I18n.t("achievement_fmt", [I18n.t("ach_" + id)]))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
@@ -369,13 +399,27 @@ func _announce_unlocks(before: int, after: int) -> Array:
 
 func _time_up() -> void:
 	finished = true
-	_message(I18n.t("time_up"), I18n.t("time_up_text"),
-		[[I18n.t("restart"), _restart], [I18n.t("menu"), _show_home]])
+	shop.note_game_finished()
+	var actions: Array = [[I18n.t("restart"), _restart], [I18n.t("menu"), _show_home]]
+	if Shop.enabled() and not time_ad_used and shop.can_reward():
+		actions.push_front([I18n.t("ad_time_fmt", [Shop.AD_EXTRA_SECONDS / 60]), _ad_extra_time])
+	_message(I18n.t("time_up"), I18n.t("time_up_text"), actions)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
 	has_game = false
 
 
 func _stuck() -> void:
+	if not _no_aids() and shuffles_left <= 0 and _limited():
+		var opts: Array = []
+		if shop.shuffles > 0:
+			opts.append([I18n.t("use_saved_shuffle_fmt", [shop.shuffles]), _on_shuffle])
+		elif shop.can_reward():
+			opts.append([I18n.t("ad_shuffle"), _ad_shuffle])
+		if not opts.is_empty():
+			opts.append([I18n.t("undo"), _on_undo])
+			opts.append([I18n.t("restart"), _restart])
+			_message(I18n.t("no_moves"), I18n.t("no_moves_text"), opts)
+			return
 	if shuffles_left > 0 and not _no_aids():
 		_message(I18n.t("no_moves"), I18n.t("no_moves_text"),
 			[[I18n.t("shuffle"), _on_shuffle], [I18n.t("undo"), _on_undo]])
@@ -403,6 +447,12 @@ func _on_hint() -> void:
 	if p.is_empty():
 		_stuck()
 		return
+	if _limited():
+		if free_hints_left > 0:
+			free_hints_left -= 1
+		elif not shop.spend("hints"):
+			_offer_hints()
+			return
 	hints_used += 1
 	sfx.play("select")
 	view.show_hint(p)
@@ -425,10 +475,27 @@ func _on_undo() -> void:
 
 func _on_shuffle() -> void:
 	_close_panel()
-	if shuffles_left <= 0 or not has_game or _no_aids():
+	if not has_game or _no_aids():
 		return
+	var from_wallet := false
+	if shuffles_left <= 0:
+		if not _limited():
+			return
+		if shop.shuffles <= 0:
+			_offer_shuffles()
+			return
+		from_wallet = true
+	_do_shuffle(from_wallet)
+
+
+func _do_shuffle(from_wallet: bool, free := false) -> void:
 	if board.shuffle_remaining():
-		shuffles_left -= 1
+		if free or from_wallet:
+			extra_shuffles_used += 1
+			if from_wallet:
+				shop.spend("shuffles")
+		else:
+			shuffles_left -= 1
 		sfx.play("shuffle")
 		view.clear_marks()
 		_refresh()
@@ -452,6 +519,8 @@ func _save() -> void:
 		"history": board.history, "redo": board.redo_stack, "golden": Array(board.golden),
 		"seconds": seconds, "score": score,
 		"hints": hints_used, "undos": undos_used, "shuffles_left": shuffles_left,
+		"free_hints": free_hints_left, "extra_shuffles": extra_shuffles_used,
+		"bonus_time": bonus_time, "time_ad": time_ad_used,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
@@ -494,6 +563,10 @@ func _load() -> bool:
 	hints_used = int(data["hints"])
 	undos_used = int(data["undos"])
 	shuffles_left = int(data["shuffles_left"])
+	free_hints_left = int(data.get("free_hints", Shop.FREE_HINTS_PER_GAME))
+	extra_shuffles_used = int(data.get("extra_shuffles", 0))
+	bonus_time = float(data.get("bonus_time", 0.0))
+	time_ad_used = bool(data.get("time_ad", false))
 	finished = false
 	view.set_board(board)
 	_refresh()
@@ -550,11 +623,15 @@ func _refresh() -> void:
 	var names := [I18n.t("hint"), I18n.t("undo"), I18n.t("shuffle")]
 	for k in 3:
 		_power_labels[k].text = names[k]
-	_badge_shuffle.text = str(shuffles_left)
-	_badge_shuffle.visible = not locked and shuffles_left > 0
+	var sh_count := shuffles_left + (shop.shuffles if _limited() else 0)
+	_badge_shuffle.text = str(sh_count) if sh_count > 0 else "+"
+	_badge_shuffle.visible = not locked and (shuffles_left > 0 or _limited())
+	var h_count := free_hints_left + shop.hints
+	_badge_hint.text = str(h_count) if h_count > 0 else "+"
+	_badge_hint.visible = not locked and _limited()
 	_btn_hint.disabled = locked
 	_btn_undo.disabled = locked
-	_btn_shuffle.disabled = locked or shuffles_left <= 0
+	_btn_shuffle.disabled = locked or (shuffles_left <= 0 and not _limited())
 
 
 func _fmt_points(n: int) -> String:
@@ -806,6 +883,7 @@ func _build_ui() -> void:
 	_btn_undo = _power_button("undo", FestivalUI.TEAL, _on_undo, _bottom)
 	_btn_shuffle = _power_button("shuffle", FestivalUI.LILAC, _on_shuffle, _bottom)
 	_badge_shuffle = _badge(_btn_shuffle)
+	_badge_hint = _badge(_btn_hint)
 
 	_home = Control.new()
 	_home.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -928,6 +1006,11 @@ func _show_home() -> void:
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	chips.add_child(gap)
+	if Shop.enabled():
+		chips.add_child(_chip_button("bag", FestivalUI.ORANGE, I18n.t("shop"), _show_shop))
+		var gap2 := Control.new()
+		gap2.custom_minimum_size = Vector2(10, 0)
+		chips.add_child(gap2)
 	chips.add_child(_chip("flame", FestivalUI.ORANGE, I18n.t("streak_fmt", [stats.current_streak()]).replace(I18n.t("streak_fmt", [0]).split(":")[0] + ": ", "")))
 
 	var top_space := Control.new()
@@ -1022,6 +1105,8 @@ func _show_home() -> void:
 	for k in items.size():
 		nrow.add_child(_nav_item(items[k][0], I18n.t(items[k][1]), items[k][2], k == 0))
 	_refit(body, (vp.x - col_w) / 2.0, _safe_top() + 18, _safe_bottom() + 18)
+	if shop.claim_pass_bonus():
+		_toast(I18n.t("pass_bonus_fmt", [Shop.PASS_DAILY_HINTS, Shop.PASS_DAILY_SHUFFLES]))
 
 
 func _on_home_play() -> void:
@@ -1171,7 +1256,8 @@ func _safe_bottom() -> float:
 
 
 ## Tela de vitória: medalhão com anel arco-íris, estrelas, resumo e recompensa.
-func _show_victory(stars: int, subtitle: String, actions: Array, reward_title: String, reward_sub: String) -> void:
+func _show_victory(stars: int, subtitle: String, actions: Array, reward_title: String, reward_sub: String,
+		bonus: Array = []) -> void:
 	_panel.visible = false
 	_dim.visible = false
 	_home.visible = false
@@ -1325,6 +1411,13 @@ func _show_victory(stars: int, subtitle: String, actions: Array, reward_title: S
 		rs.add_theme_font_size_override("font_size", _fs(13))
 		rs.add_theme_color_override("font_color", QUIET)
 		rv.add_child(rs)
+
+	if not bonus.is_empty():
+		var bb := _button(bonus[0], _noop, body, 58)
+		bb.icon = FestivalUI.icon("ad")
+		bb.add_theme_constant_override("icon_max_width", 24)
+		bb.add_theme_color_override("icon_normal_color", FestivalUI.GOLD)
+		bb.pressed.connect(_on_bonus_pressed.bind(bb, bonus[1]))
 
 	var low := Control.new()
 	low.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1493,6 +1586,8 @@ func _show_rewards() -> void:
 	_label(I18n.t("stars_total_fmt", [total]), body, ACCENT, 22)
 	var list := _scroll_body(body, 0.55)
 	for id in Themes.TILE_SET_IDS:
+		if Themes.TILE_SETS[id].has("product"):
+			continue
 		var need: int = Themes.TILE_SETS[id]["stars"]
 		var name := I18n.t("set_tiles_fmt", [Themes.tile_set_name(id)])
 		var b := _button(name if need <= total else I18n.t("locked_fmt", [name, need]), _equip.bind("tile_set", id), list, 64)
@@ -1500,23 +1595,33 @@ func _show_rewards() -> void:
 		if id == settings.tile_set:
 			b.text = "✓ " + b.text
 	for id in Themes.TABLE_IDS:
+		if Themes.TABLES[id].has("product"):
+			continue
 		var need: int = Themes.TABLES[id]["stars"]
 		var name := I18n.t("set_table_fmt", [Themes.table_name(id)])
 		var b := _button(name if need <= total else I18n.t("locked_fmt", [name, need]), _equip.bind("table", id), list, 64)
 		b.disabled = need > total
 		if id == settings.table:
 			b.text = "✓ " + b.text
+	if Shop.enabled():
+		_label(I18n.t("premium_title"), list, ACCENT, 20)
+		_premium_buttons(list, "theme_imperial", "imperial", "imperial", "rewards")
+		_premium_buttons(list, "theme_sakura", "sakura", "sakura", "rewards")
+		_premium_buttons(list, "lantern_pass", "lanterna", "", "rewards")
 	_button(I18n.t("back"), _show_home, body, 60)
 
 
-func _equip(key: String, id: String) -> void:
+func _equip(key: String, id: String, back := "rewards") -> void:
 	settings.set(key, id)
 	settings.save_file()
 	await view.apply_theme(settings.tile_set, settings.table, settings.show_numbers)
 	if key == "table":
 		_apply_hud_theme()
 		_update_music()
-	_show_rewards()
+	if back == "shop":
+		_show_shop()
+	else:
+		_show_rewards()
 
 
 func _show_stats() -> void:
@@ -1559,6 +1664,10 @@ func _show_settings() -> void:
 	var q := I18n.t({"alta": "q_high", "baixa": "q_low"}.get(settings.quality, "q_auto_low" if settings.auto_low else "q_auto_high"))
 	_button(I18n.t("set_graphics_fmt", [q]), _cycle_quality, list, h)
 	_button(I18n.t("backup"), _show_backup, list, h)
+	if Shop.enabled():
+		_button(I18n.t("shop"), _show_shop, list, h)
+		_button(I18n.t("shop_restore"), _restore_purchases, list, h)
+	_button(I18n.t("privacy"), _open_privacy, list, h)
 	_button(I18n.t("how_to_play"), _show_tutorial, list, h)
 	_button(I18n.t("back"), _show_home, body, 60)
 
@@ -1572,14 +1681,14 @@ func _cycle_lang() -> void:
 
 
 func _cycle_tile_set() -> void:
-	settings.tile_set = Themes.next_unlocked(Themes.TILE_SET_IDS, Themes.TILE_SETS, settings.tile_set, stats.total_stars())
+	settings.tile_set = Themes.next_unlocked(Themes.TILE_SET_IDS, Themes.TILE_SETS, settings.tile_set, stats.total_stars(), shop)
 	settings.save_file()
 	await view.apply_theme(settings.tile_set, settings.table, settings.show_numbers)
 	_show_settings()
 
 
 func _cycle_table() -> void:
-	settings.table = Themes.next_unlocked(Themes.TABLE_IDS, Themes.TABLES, settings.table, stats.total_stars())
+	settings.table = Themes.next_unlocked(Themes.TABLE_IDS, Themes.TABLES, settings.table, stats.total_stars(), shop)
 	settings.save_file()
 	await view.apply_theme(settings.tile_set, settings.table, settings.show_numbers)
 	_apply_hud_theme()
@@ -1644,7 +1753,7 @@ func _show_backup() -> void:
 
 
 func _do_export() -> void:
-	var code := stats.export_code(settings)
+	var code := stats.export_code(settings, shop.to_dict())
 	_code_box.text = code
 	DisplayServer.clipboard_set(code)
 	_backup_status.text = I18n.t("export_done")
@@ -1658,6 +1767,8 @@ func _do_import() -> void:
 	if not stats.import_code(_code_box.text, settings):
 		_backup_status.text = I18n.t("import_bad")
 		return
+	shop.import_backup(stats.last_import_extra)
+	_check_premium_themes()
 	I18n.lang = settings.lang
 	_backup_status.text = I18n.t("import_ok")
 	view.dim_blocked = settings.dim_blocked
@@ -1831,3 +1942,249 @@ func _layout() -> void:
 		_show_home.call_deferred()
 
 
+# ---------- Monetização ----------
+
+const PRIVACY_URL := "https://github.com/tinho1123/mahjong-solitaire/blob/main/docs/privacidade.md"
+
+var _shop_from_game := false
+
+
+func _noop() -> void:
+	pass
+
+
+## Pausa para anúncio de tela cheia (só quando as regras deixam) e segue.
+func _with_break(cb: Callable) -> void:
+	if shop.should_interstitial(stats.won):
+		await shop.show_interstitial()
+	cb.call()
+
+
+func _on_bonus_pressed(bb: Button, cb: Callable) -> void:
+	bb.disabled = true
+	cb.call(bb)
+
+
+func _double_stars(gained: int, bb: Button) -> void:
+	var before := stats.total_stars()
+	if not await shop.show_rewarded():
+		bb.disabled = false
+		return
+	stats.bonus_stars += gained
+	stats.save_file()
+	bb.text = I18n.t("ad_doubled_fmt", [stats.total_stars()])
+	_toast(I18n.t("ad_doubled_fmt", [stats.total_stars()]))
+	var names := _announce_unlocks(before, stats.total_stars())
+	if not names.is_empty():
+		_toast(I18n.t("unlocked_fmt", [names[0]]))
+
+
+func _offer_hints() -> void:
+	var actions: Array = []
+	if shop.can_reward():
+		actions.append([I18n.t("ad_hints_fmt", [Shop.AD_HINTS]), _ad_hints])
+	actions.append([I18n.t("shop"), _show_shop.bind(true)])
+	actions.append([I18n.t("back"), _close_panel])
+	_message(I18n.t("no_hints"), I18n.t("no_hints_text_fmt", [Shop.FREE_HINTS_PER_GAME]), actions)
+
+
+func _offer_shuffles() -> void:
+	var actions: Array = []
+	if shop.can_reward():
+		actions.append([I18n.t("ad_shuffle"), _ad_shuffle])
+	actions.append([I18n.t("shop"), _show_shop.bind(true)])
+	actions.append([I18n.t("back"), _close_panel])
+	_message(I18n.t("no_shuffles"), I18n.t("no_shuffles_text"), actions)
+
+
+func _ad_hints() -> void:
+	_close_panel()
+	if await shop.show_rewarded():
+		shop.hints += Shop.AD_HINTS
+		shop.save_file()
+		_toast(I18n.t("got_hints_fmt", [Shop.AD_HINTS]))
+
+
+func _ad_shuffle() -> void:
+	_close_panel()
+	if await shop.show_rewarded():
+		_do_shuffle(false, true)
+
+
+func _ad_extra_time() -> void:
+	_close_panel()
+	if await shop.show_rewarded():
+		time_ad_used = true
+		bonus_time += Shop.AD_EXTRA_SECONDS
+		finished = false
+		has_game = true
+		_refresh()
+		_save()
+		_toast(I18n.t("got_time_fmt", [Shop.AD_EXTRA_SECONDS / 60]))
+	else:
+		_message(I18n.t("time_up"), I18n.t("time_up_text"),
+			[[I18n.t("restart"), _restart], [I18n.t("menu"), _show_home]])
+
+
+## Se um tema pago não está mais liberado (passe venceu), volta ao Festival.
+func _check_premium_themes() -> void:
+	var stars := stats.total_stars()
+	var fix := false
+	if Themes.TILE_SETS.has(settings.tile_set) and not Themes.is_unlocked(Themes.TILE_SETS, settings.tile_set, stars, shop):
+		settings.tile_set = "festival"
+		fix = true
+	if Themes.TABLES.has(settings.table) and not Themes.is_unlocked(Themes.TABLES, settings.table, stars, shop):
+		settings.table = "festival"
+		fix = true
+	if fix:
+		settings.save_file()
+
+
+func _chip_button(icon_name: String, color: Color, text: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.icon = FestivalUI.icon(icon_name)
+	b.add_theme_constant_override("icon_max_width", 20)
+	b.add_theme_color_override("icon_normal_color", color)
+	b.add_theme_color_override("icon_hover_color", color)
+	b.add_theme_color_override("icon_pressed_color", color)
+	b.add_theme_font_override("font", FestivalUI.font("ExtraBold"))
+	b.add_theme_font_size_override("font_size", _fs(17))
+	for k in ["normal", "hover", "pressed"]:
+		var sb := FestivalUI.glass(20, {"normal": 0.07, "hover": 0.12, "pressed": 0.04}[k])
+		sb.border_color = Color(1.0, 0.6, 0.3, 0.45)
+		sb.content_margin_top = 6
+		sb.content_margin_bottom = 6
+		sb.content_margin_left = 14
+		sb.content_margin_right = 14
+		b.add_theme_stylebox_override(k, sb)
+	b.pressed.connect(cb)
+	return b
+
+
+func _shop_card(parent: Control, title: String, desc: String, highlight := false) -> VBoxContainer:
+	var card := _glass_panel(20, 0.1 if highlight else 0.07)
+	if highlight:
+		var sb: StyleBoxFlat = card.get_theme_stylebox("panel")
+		sb.border_color = Color(1.0, 0.6, 0.3, 0.75)
+		sb.set_border_width_all(2)
+		sb.shadow_color = Color(1.0, 0.45, 0.15, 0.25)
+		sb.shadow_size = 14
+	parent.add_child(card)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	card.add_child(v)
+	var t := Label.new()
+	t.text = title
+	t.add_theme_font_override("font", FestivalUI.font("ExtraBold"))
+	t.add_theme_font_size_override("font_size", _fs(21))
+	t.add_theme_color_override("font_color", FestivalUI.GOLD if highlight else TEXT)
+	v.add_child(t)
+	if desc != "":
+		var d := Label.new()
+		d.text = desc
+		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		d.custom_minimum_size = Vector2(_text_width() - 70, 0)
+		d.add_theme_font_size_override("font_size", _fs(15))
+		d.add_theme_color_override("font_color", QUIET)
+		v.add_child(d)
+	return v
+
+
+func _show_shop(from_game := false) -> void:
+	_shop_from_game = from_game
+	var body := _open_panel(I18n.t("shop"))
+	_label(I18n.t("wallet_fmt", [shop.hints, shop.shuffles]), body, ACCENT, 20)
+	if Shop.mode() == "preview":
+		_label(I18n.t("shop_preview_note"), body, QUIET, 14)
+	var list := _scroll_body(body, 0.56)
+
+	# Passe da Lanterna.
+	var pc := _shop_card(list, I18n.t("prod_lantern_pass"),
+		I18n.t("pass_desc_fmt", [Shop.PASS_DAILY_HINTS, Shop.PASS_DAILY_SHUFFLES]), true)
+	if shop.pass_active():
+		var d := Time.get_date_dict_from_unix_time(shop.pass_until)
+		var pa := _button(I18n.t("pass_active_fmt", ["%02d/%02d" % [d["day"], d["month"]]]), _noop, pc, 56)
+		pa.disabled = true
+	else:
+		_button(I18n.t("pass_buy_fmt", [shop.price("lantern_pass")]), _buy.bind("lantern_pass"), pc, 66, true)
+
+	# Remover anúncios.
+	var rc := _shop_card(list, I18n.t("prod_remove_ads"), I18n.t("remove_ads_desc"))
+	if shop.owns("remove_ads"):
+		var ow := _button(I18n.t("shop_owned"), _noop, rc, 56)
+		ow.disabled = true
+	else:
+		_button(shop.price("remove_ads"), _buy.bind("remove_ads"), rc, 56)
+
+	# Pacotes.
+	for id in ["pack_small", "pack_big"]:
+		var p: Dictionary = Shop.PRODUCTS[id]
+		var title := I18n.t("prod_" + id)
+		if id == "pack_big":
+			title += "  ·  " + I18n.t("best_value")
+		var c := _shop_card(list, title, I18n.t("pack_desc_fmt", [p["hints"], p["shuffles"]]))
+		_button(shop.price(id), _buy.bind(id), c, 56)
+
+	# Temas premium.
+	for t in [["theme_imperial", "imperial"], ["theme_sakura", "sakura"]]:
+		var c := _shop_card(list, I18n.t("prod_" + t[0]), I18n.t("theme_desc"))
+		_premium_buttons(c, t[0], t[1], t[1], "shop")
+
+	# Grátis com anúncio.
+	if shop.can_reward():
+		var fc := _shop_card(list, I18n.t("free_title"), I18n.t("free_left_fmt", [shop.rewarded_left()]))
+		var fb := _button(I18n.t("ad_hints_fmt", [Shop.AD_HINTS]), _shop_ad_hints, fc, 56)
+		fb.icon = FestivalUI.icon("ad")
+		fb.add_theme_constant_override("icon_max_width", 22)
+
+	_button(I18n.t("shop_restore"), _restore_purchases, list, 56)
+	_button(I18n.t("back"), _close_panel if _shop_from_game else _show_home, body, 60)
+
+
+func _shop_ad_hints() -> void:
+	if await shop.show_rewarded():
+		shop.hints += Shop.AD_HINTS
+		shop.save_file()
+		_toast(I18n.t("got_hints_fmt", [Shop.AD_HINTS]))
+	_show_shop(_shop_from_game)
+
+
+func _premium_buttons(parent: Control, product: String, tile_id: String, table_id: String, back: String) -> void:
+	if not shop.owns(product):
+		var label := I18n.t("prod_" + product)
+		if product == "lantern_pass":
+			label = I18n.t("set_tiles_fmt", [Themes.tile_set_name(tile_id)])
+		var b := _button(I18n.t("buy_fmt", [label, shop.price(product)]), _buy.bind(product, back), parent, 56)
+		b.icon = FestivalUI.icon("lock")
+		b.add_theme_constant_override("icon_max_width", 20)
+		return
+	if tile_id != "":
+		var bt := _button(I18n.t("set_tiles_fmt", [Themes.tile_set_name(tile_id)]), _equip.bind("tile_set", tile_id, back), parent, 56)
+		if settings.tile_set == tile_id:
+			bt.text = "✓ " + bt.text
+	if table_id != "":
+		var bb := _button(I18n.t("set_table_fmt", [Themes.table_name(table_id)]), _equip.bind("table", table_id, back), parent, 56)
+		if settings.table == table_id:
+			bb.text = "✓ " + bb.text
+
+
+func _buy(product: String, back := "shop") -> void:
+	if await shop.purchase(product):
+		_toast(I18n.t("shop_thanks"))
+		if product == "lantern_pass":
+			_toast(I18n.t("pass_bonus_fmt", [Shop.PASS_DAILY_HINTS, Shop.PASS_DAILY_SHUFFLES]))
+	if back == "rewards":
+		_show_rewards()
+	else:
+		_show_shop(_shop_from_game)
+
+
+func _restore_purchases() -> void:
+	var n := shop.restore()
+	_check_premium_themes()
+	_toast(I18n.t("restored_fmt", [n]) if n > 0 else I18n.t("restored_none"))
+
+
+func _open_privacy() -> void:
+	OS.shell_open(PRIVACY_URL)

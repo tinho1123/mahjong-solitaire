@@ -21,6 +21,8 @@ var level_stars := {}        # nível (int) -> estrelas
 var achievements := {}       # id -> true
 var max_combo := 0
 var layouts_won := {}        # layout -> true
+var bonus_stars := 0         # estrelas extras (dobradas com anúncio)
+var last_import_extra := {}  # dados da loja vindos do último backup importado
 
 
 func load_file() -> void:
@@ -51,7 +53,7 @@ func to_dict() -> Dictionary:
 	return {
 		"played": played, "won": won, "best_time": best_time, "daily_done": daily_done,
 		"best_streak": best_streak, "level_stars": level_stars, "achievements": achievements,
-		"max_combo": max_combo, "layouts_won": layouts_won,
+		"max_combo": max_combo, "layouts_won": layouts_won, "bonus_stars": bonus_stars,
 	}
 
 
@@ -68,6 +70,7 @@ func _from_dict(d: Dictionary) -> void:
 	achievements = d.get("achievements", {})
 	max_combo = int(d.get("max_combo", 0))
 	layouts_won = d.get("layouts_won", {})
+	bonus_stars = int(d.get("bonus_stars", 0))
 
 
 # ---------- Datas ----------
@@ -196,7 +199,7 @@ func level_star_total() -> int:
 
 ## Estrelas para recompensas: níveis + desafios diários.
 func total_stars() -> int:
-	var t := level_star_total()
+	var t := level_star_total() + bonus_stars
 	for k in daily_done:
 		t += int(daily_done[k])
 	return t
@@ -253,8 +256,8 @@ func check_achievements(ctx: Dictionary) -> Array:
 
 # ---------- Backup ----------
 
-func export_code(settings: Settings) -> String:
-	var data := {"v": 1, "stats": to_dict(), "settings": settings.to_dict()}
+func export_code(settings: Settings, shop_data := {}) -> String:
+	var data := {"v": 1, "stats": to_dict(), "settings": settings.to_dict(), "shop": shop_data}
 	var raw := JSON.stringify(data).to_utf8_buffer()
 	return BACKUP_PREFIX + Marshalls.raw_to_base64(raw.compress(FileAccess.COMPRESSION_GZIP))
 
@@ -271,6 +274,7 @@ func import_code(code: String, settings: Settings) -> bool:
 	if typeof(data) != TYPE_DICTIONARY or not data.has("stats"):
 		return false
 	_from_dict(data["stats"])
+	last_import_extra = data.get("shop", {})
 	settings.from_dict(data.get("settings", {}))
 	save_file()
 	settings.save_file()
