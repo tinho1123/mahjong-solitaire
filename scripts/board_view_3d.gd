@@ -27,7 +27,7 @@ const STATE_SELECTED := 1
 const STATE_HINT := 2
 const STATE_DIM := 3
 const STATE_GOLD := 4
-const TINTS := [Color(1, 1, 1), Color(1.0, 0.86, 0.5), Color(0.7, 0.88, 1.0), Color(0.72, 0.72, 0.7), Color(1.0, 0.8, 0.4)]
+const TINTS := [Color(1, 1, 1), Color(1.0, 0.9, 0.72), Color(0.82, 0.97, 0.95), Color(0.62, 0.64, 0.72), Color(1.0, 0.8, 0.4)]
 const GOLD_BODY := Color(0.96, 0.74, 0.26)
 
 const FACE_SHADER := """
@@ -36,6 +36,8 @@ render_mode cull_disabled;
 uniform sampler2D atlas : source_color, filter_linear_mipmap_anisotropic;
 uniform vec2 grid = vec2(7.0, 6.0);
 uniform float rough = 0.3;
+uniform vec3 glow_a : source_color = vec3(1.0, 0.62, 0.25);
+uniform vec3 glow_b : source_color = vec3(0.18, 0.77, 0.71);
 varying vec4 inst;
 varying vec3 tint;
 void vertex() {
@@ -46,6 +48,8 @@ void fragment() {
 	vec2 uv = UV * 0.98 + 0.01;
 	ALBEDO = texture(atlas, (inst.xy + uv) / grid).rgb * tint;
 	ROUGHNESS = rough;
+	vec3 gc = inst.w > 1.5 ? glow_b : glow_a;
+	EMISSION = inst.w > 0.5 ? gc * 0.22 : vec3(0.0);
 }
 """
 
@@ -56,6 +60,9 @@ uniform vec3 base_color : source_color = vec3(0.9);
 uniform vec3 gold_color : source_color = vec3(0.96, 0.74, 0.26);
 uniform float rough = 0.3;
 uniform bool use_gold = true;
+uniform float glow_strength = 1.6;
+uniform vec3 glow_a : source_color = vec3(1.0, 0.55, 0.18);
+uniform vec3 glow_b : source_color = vec3(0.18, 0.77, 0.71);
 varying vec4 inst;
 varying vec3 tint;
 void vertex() {
@@ -67,6 +74,8 @@ void fragment() {
 	ALBEDO = mix(base_color, gold_color, g) * tint;
 	METALLIC = g * 0.55;
 	ROUGHNESS = mix(rough, 0.28, g);
+	vec3 gc = inst.w > 1.5 ? glow_b : glow_a;
+	EMISSION = inst.w > 0.5 ? gc * glow_strength : vec3(0.0);
 }
 """
 
@@ -219,6 +228,11 @@ func _build_world() -> void:
 	_env.ambient_light_energy = 0.32
 	_env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	_env.tonemap_exposure = 0.95
+	_env.glow_enabled = true
+	_env.glow_intensity = 0.9
+	_env.glow_bloom = 0.05
+	_env.glow_hdr_threshold = 0.95
+	_env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
 	var we := WorldEnvironment.new()
 	we.environment = _env
 	add_child(we)
@@ -498,7 +512,8 @@ func refresh() -> void:
 			tint = TINTS[STATE_GOLD]
 		var kind := board.kinds[i]
 		_mm.set_instance_color(i, tint)
-		_mm.set_instance_custom_data(i, Color(kind % ATLAS_COLS, kind / ATLAS_COLS, 1.0 if gold else 0.0, 0.0))
+		var glow := 1.0 if state == STATE_SELECTED else (2.0 if state == STATE_HINT else 0.0)
+		_mm.set_instance_custom_data(i, Color(kind % ATLAS_COLS, kind / ATLAS_COLS, 1.0 if gold else 0.0, glow))
 		_write(i)
 
 

@@ -5,10 +5,10 @@ extends Node2D
 const SAVE_PATH := "user://partida.json"
 const SHUFFLES_PER_GAME := 3
 const COMBO_WINDOW := 3.0
-const ACCENT := Color(0.97, 0.78, 0.33)
-const TEXT := Color(0.96, 0.94, 0.86)
-const QUIET := Color(0.75, 0.78, 0.72)
-const GOOD := Color(0.55, 0.9, 0.55)
+const ACCENT := FestivalUI.GOLD
+const TEXT := FestivalUI.TEXT
+const QUIET := FestivalUI.MUTED
+const GOOD := FestivalUI.TEAL
 const MEDAL_COLORS := [Color(0, 0, 0, 0), Color(0.8, 0.5, 0.25), Color(0.8, 0.82, 0.88), Color(1.0, 0.8, 0.3)]
 
 const PERF_SAMPLE_SECONDS := 8.0
@@ -39,16 +39,33 @@ var _perf_time := 0.0
 var _perf_frames := 0
 var _layer: CanvasLayer
 var _root: Control
-var _top: PanelContainer
-var _bottom: PanelContainer
+var _top: Control
+var _bottom: Control
 var _lbl_mode: Label
 var _lbl_tiles: Label
 var _lbl_time: Label
 var _lbl_score: Label
+var _cap_level: Label
+var _lbl_level: Label
+var _cap_time: Label
+var _time_col: Control
+var _combo_row: Control
+var _combo_label: Label
+var _combo_sub: Label
+var _combo_bar: ProgressBar
 var _btn_menu: Button
 var _btn_hint: Button
 var _btn_undo: Button
 var _btn_shuffle: Button
+var _badge_shuffle: Label
+var _power_labels: Array = []
+var _dim: ColorRect
+var _home: Control
+var _home_sky: NightSky
+var _home_body: Control
+var _home_timer: Label
+var _best_combo := 0
+var _victory: Control
 var _panel: PanelContainer
 var _panel_title: Label
 var _panel_body: VBoxContainer
@@ -141,6 +158,7 @@ func _setup_game(new_mode: String, new_layout: String, new_level: int, ch: Dicti
 	undos_used = 0
 	shuffles_left = SHUFFLES_PER_GAME
 	finished = false
+	_best_combo = 0
 	view.set_board(board)
 	_refresh()
 
@@ -181,21 +199,41 @@ func _start_level(n: int) -> void:
 
 
 func _process(delta: float) -> void:
-	if finished or not has_game or _panel.visible:
+	_update_combo_bar()
+	if _home.visible and Engine.get_process_frames() % 30 == 0:
+		_update_home_timer()
+	if finished or not has_game or _panel.visible or _home.visible:
 		return
 	_measure_performance(delta)
 	seconds += delta
 	var limit := _time_limit()
 	if limit > 0.0:
-		_lbl_time.text = I18n.t("left_fmt", [_fmt_time(max(0.0, limit - seconds))])
+		_lbl_time.text = _fmt_time(max(0.0, limit - seconds))
 		if seconds >= limit:
 			_time_up()
 	elif settings.timer:
-		_lbl_time.text = I18n.t("time_fmt", [_fmt_time(seconds)])
+		_lbl_time.text = _fmt_time(seconds)
 	_save_timer += delta
 	if _save_timer > 5.0:
 		_save_timer = 0.0
 		_save()
+
+
+## A barra do combo esvazia durante a janela de 3 s para o próximo par.
+func _update_combo_bar() -> void:
+	if _combo_bar == null:
+		return
+	var left := COMBO_WINDOW - (seconds - last_pair_time)
+	var active := combo > 0 and left > 0.0 and has_game and not finished
+	_combo_label.visible = active
+	_combo_bar.visible = active
+	_combo_sub.visible = true
+	if active:
+		_combo_label.text = I18n.t("combo_bar_fmt", [combo + 1])
+		_combo_sub.text = I18n.t("per_pair_fmt", [10 + min(combo + 1, 10) * 5])
+		_combo_bar.value = left / COMBO_WINDOW * 100.0
+	elif board.size() > 0 and has_game:
+		_combo_sub.text = "%s · %s" % [_mode_text(), I18n.t("pairs_free_fmt", [board.free_matching_pairs().size()])] if Engine.get_process_frames() % 20 == 0 or _combo_sub.text == "" else _combo_sub.text
 
 
 ## Nas primeiras jogadas, mede o FPS. No modo automático, se o aparelho
@@ -221,6 +259,7 @@ func _on_pair_removed(a: int, b: int) -> void:
 		combo = 0
 	last_pair_time = seconds
 	stats.max_combo = max(stats.max_combo, combo + 1)
+	_best_combo = max(_best_combo, combo + 1)
 	var gained: int = 10 + min(combo, 10) * 5
 	var golden_hit := board.golden[a] == 1 or board.golden[b] == 1
 	if golden_hit:
@@ -286,28 +325,46 @@ func _win() -> void:
 	_buzz(180)
 	_confetti()
 	view.victory_orbit()
-	var lines := ["★".repeat(stars) + "☆".repeat(3 - stars), I18n.t("points_time_fmt", [score, _fmt_time(seconds)])]
-	if bonus > 0:
-		lines.append(I18n.t("time_bonus_fmt", [bonus]))
+	var subtitle := Layouts.display_name(layout_id)
+	match mode:
+		"nivel":
+			subtitle = I18n.t("win_sub_level_fmt", [level])
+		"diario":
+			subtitle = "%s · %s" % [I18n.t("ch_" + _ctype_key()), Layouts.display_name(layout_id)]
+	if aids == 0:
+		subtitle += " " + I18n.t("win_sub_noaid")
+	var unlocked := _announce_unlocks(stars_before, stats.total_stars())
+	var reward_title := ""
+	var reward_sub := I18n.t("reward_stars_fmt", [stats.total_stars() - stars_before, stats.total_stars()])
+	if not unlocked.is_empty():
+		reward_title = I18n.t("unlocked_fmt", [unlocked[0]])
+	elif not new_ach.is_empty():
+		reward_title = I18n.t("achievement_fmt", [I18n.t("ach_" + new_ach[0])])
+		new_ach = new_ach.slice(1)
+	elif stats.total_stars() > stars_before:
+		reward_title = I18n.t("stars_total_fmt", [stats.total_stars()])
 	if mode == "diario":
-		lines.append(I18n.t("streak_fmt", [stats.current_streak()]))
-	_message(title, "\n".join(lines), actions)
+		reward_sub += " · " + I18n.t("streak_fmt", [stats.current_streak()])
+	_show_victory(stars, subtitle, actions, reward_title, reward_sub)
 	for id in new_ach:
 		_toast(I18n.t("achievement_fmt", [I18n.t("ach_" + id)]))
-	_announce_unlocks(stars_before, stats.total_stars())
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
 	has_game = false
 
 
-func _announce_unlocks(before: int, after: int) -> void:
+func _announce_unlocks(before: int, after: int) -> Array:
+	var names: Array = []
 	for id in Themes.TILE_SET_IDS:
 		var need: int = Themes.TILE_SETS[id]["stars"]
 		if need > before and need <= after:
-			_toast(I18n.t("unlocked_fmt", [Themes.tile_set_name(id)]))
+			names.append(Themes.tile_set_name(id))
 	for id in Themes.TABLE_IDS:
 		var need: int = Themes.TABLES[id]["stars"]
 		if need > before and need <= after:
-			_toast(I18n.t("unlocked_fmt", [Themes.table_name(id)]))
+			names.append(Themes.table_name(id))
+	for k in range(1, names.size()):
+		_toast(I18n.t("unlocked_fmt", [names[k]]))
+	return names
 
 
 func _time_up() -> void:
@@ -470,23 +527,43 @@ func _ctype_key() -> String:
 func _refresh() -> void:
 	if _lbl_tiles == null:
 		return
-	_btn_menu.text = I18n.t("menu")
-	_lbl_mode.text = _mode_text()
-	_lbl_tiles.text = I18n.t("tiles_fmt", [board.remaining()])
-	_lbl_score.text = I18n.t("points_fmt", [score])
+	_btn_menu.tooltip_text = I18n.t("menu")
+	match mode:
+		"nivel":
+			_cap_level.text = I18n.t("hud_level")
+			_lbl_level.text = str(level)
+		"diario":
+			_cap_level.text = I18n.t("hud_daily")
+			_lbl_level.text = "%d/3" % (int(challenge.get("k", 0)) + 1)
+		_:
+			_cap_level.text = I18n.t("hud_mode")
+			_lbl_level.text = I18n.t("hud_free")
+	_lbl_tiles.text = str(board.remaining())
+	_lbl_score.text = _fmt_points(score)
 	var limit := _time_limit()
-	_lbl_time.visible = settings.timer or limit > 0.0
-	if limit > 0.0:
-		_lbl_time.text = I18n.t("left_fmt", [_fmt_time(max(0.0, limit - seconds))])
-	else:
-		_lbl_time.text = I18n.t("time_fmt", [_fmt_time(seconds)])
+	_time_col.visible = settings.timer or limit > 0.0
+	_cap_time.text = I18n.t("hud_left") if limit > 0.0 else I18n.t("hud_time")
+	_lbl_time.text = _fmt_time(max(0.0, limit - seconds)) if limit > 0.0 else _fmt_time(seconds)
+	_lbl_mode.text = _mode_text()
+	_combo_sub.text = "%s · %s" % [_mode_text(), I18n.t("pairs_free_fmt", [board.free_matching_pairs().size()])] if has_game else ""
 	var locked := _no_aids()
-	_btn_hint.text = I18n.t("hint")
-	_btn_undo.text = I18n.t("undo")
-	_btn_shuffle.text = I18n.t("shuffle_fmt", [shuffles_left])
+	var names := [I18n.t("hint"), I18n.t("undo"), I18n.t("shuffle")]
+	for k in 3:
+		_power_labels[k].text = names[k]
+	_badge_shuffle.text = str(shuffles_left)
+	_badge_shuffle.visible = not locked and shuffles_left > 0
 	_btn_hint.disabled = locked
 	_btn_undo.disabled = locked
 	_btn_shuffle.disabled = locked or shuffles_left <= 0
+
+
+func _fmt_points(n: int) -> String:
+	var s := str(n)
+	var out := ""
+	while s.length() > 3:
+		out = "." + s.substr(s.length() - 3) + out
+		s = s.substr(0, s.length() - 3)
+	return s + out
 
 
 func _fmt_time(t: float) -> String:
@@ -506,44 +583,123 @@ func _box(color: Color, radius: int, margin := 14) -> StyleBoxFlat:
 
 
 func _make_theme() -> Theme:
-	var tb := Themes.table(settings.table)
-	var base: Color = tb["button"]
-	var t := Theme.new()
-	t.default_font_size = _fs(26)
-	t.set_stylebox("normal", "Button", _box(base, 14, 10))
-	t.set_stylebox("hover", "Button", _box(base.lightened(0.1), 14, 10))
-	t.set_stylebox("pressed", "Button", _box(base.darkened(0.2), 14, 10))
-	t.set_stylebox("disabled", "Button", _box(base.darkened(0.4), 14, 10))
-	t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
-	t.set_color("font_color", "Button", TEXT)
-	t.set_color("font_hover_color", "Button", TEXT)
-	t.set_color("font_pressed_color", "Button", TEXT)
-	t.set_color("font_disabled_color", "Button", Color(TEXT, 0.4))
-	t.set_color("font_color", "Label", TEXT)
-	return t
+	return FestivalUI.make_theme(1.22 if settings.big_text else 1.0)
 
 
 func _apply_hud_theme() -> void:
-	var tb := Themes.table(settings.table)
 	_root.theme = _make_theme()
-	_top.add_theme_stylebox_override("panel", _box(tb["panel"], 0))
-	_bottom.add_theme_stylebox_override("panel", _box(tb["panel"], 0))
-	_panel.add_theme_stylebox_override("panel", _box(Color(tb["panel"], 0.97), 26, 26))
-	_lbl_mode.add_theme_font_size_override("font_size", _fs(22))
-	for l in [_lbl_tiles, _lbl_time, _lbl_score]:
-		l.add_theme_font_size_override("font_size", _fs(24))
-	_panel_title.add_theme_font_size_override("font_size", _fs(40))
+	_panel.add_theme_stylebox_override("panel", FestivalUI.panel_box())
+	_panel_title.add_theme_font_size_override("font_size", _fs(38))
 	_layout()
+	if _home != null and _home.visible:
+		_show_home()
 
 
-func _button(text: String, cb: Callable, parent: Control, height := 76) -> Button:
+func _button(text: String, cb: Callable, parent: Control, height := 76, primary := false) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = Vector2(0, _fs(height))
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if primary:
+		b.theme_type_variation = "PrimaryButton"
+		b.custom_minimum_size.y = _fs(66)
 	b.pressed.connect(cb)
 	parent.add_child(b)
 	return b
+
+
+func _caption(text: String, parent: Control, color := QUIET, size := 13) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_override("font", FestivalUI.font("SemiBold", 1))
+	l.add_theme_font_size_override("font_size", _fs(size))
+	l.add_theme_color_override("font_color", color)
+	parent.add_child(l)
+	return l
+
+
+func _value(text: String, parent: Control, color := TEXT, size := 22) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_override("font", FestivalUI.font("ExtraBold"))
+	l.add_theme_font_size_override("font_size", _fs(size))
+	l.add_theme_color_override("font_color", color)
+	parent.add_child(l)
+	return l
+
+
+func _icon(name: String, color: Color, size := 28) -> TextureRect:
+	var t := TextureRect.new()
+	t.texture = FestivalUI.icon(name)
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	t.custom_minimum_size = Vector2(size, size)
+	t.modulate = color
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return t
+
+
+func _glass_panel(radius := 22, alpha := 0.07) -> PanelContainer:
+	var pc := PanelContainer.new()
+	pc.add_theme_stylebox_override("panel", FestivalUI.glass(radius, alpha))
+	return pc
+
+
+## Botão de poder: quadrado de vidro com ícone colorido, nome embaixo.
+func _power_button(icon_name: String, color: Color, cb: Callable, parent: Control) -> Button:
+	var col := VBoxContainer.new()
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_theme_constant_override("separation", 6)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(col)
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(_fs(66), _fs(66))
+	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	b.icon = FestivalUI.icon(icon_name)
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.expand_icon = true
+	b.add_theme_color_override("icon_normal_color", color)
+	b.add_theme_color_override("icon_hover_color", color)
+	b.add_theme_color_override("icon_pressed_color", color.darkened(0.2))
+	b.add_theme_color_override("icon_disabled_color", Color(color, 0.3))
+	b.add_theme_constant_override("icon_max_width", _fs(30))
+	for k in ["normal", "hover", "pressed", "disabled"]:
+		var sb := FestivalUI.glass(20, {"normal": 0.08, "hover": 0.13, "pressed": 0.04, "disabled": 0.03}[k])
+		sb.content_margin_left = 16
+		sb.content_margin_right = 16
+		b.add_theme_stylebox_override(k, sb)
+	b.pressed.connect(cb)
+	col.add_child(b)
+	var l := Label.new()
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_override("font", FestivalUI.font("Bold"))
+	l.add_theme_font_size_override("font_size", _fs(15))
+	l.add_theme_color_override("font_color", Color(0.9, 0.886, 1.0))
+	col.add_child(l)
+	_power_labels.append(l)
+	return b
+
+
+func _badge(parent: Control) -> Label:
+	var l := Label.new()
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.add_theme_font_override("font", FestivalUI.font("Black"))
+	l.add_theme_font_size_override("font_size", _fs(14))
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = FestivalUI.ORANGE
+	sb.set_corner_radius_all(13)
+	sb.shadow_color = Color(1.0, 0.48, 0.18, 0.8)
+	sb.shadow_size = 8
+	sb.content_margin_left = 7
+	sb.content_margin_right = 7
+	l.add_theme_stylebox_override("normal", sb)
+	l.custom_minimum_size = Vector2(26, 26)
+	l.position = Vector2(_fs(66) - 18, -8)
+	parent.add_child(l)
+	return l
 
 
 func _row(parent: Control) -> HBoxContainer:
@@ -561,40 +717,114 @@ func _build_ui() -> void:
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_layer.add_child(_root)
 
-	_top = PanelContainer.new()
+	# Barra superior: pausa + cápsula de vidro com nível, peças, tempo e pontos.
+	_top = Control.new()
+	_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_top)
 	var top_row := HBoxContainer.new()
-	top_row.add_theme_constant_override("separation", 18)
+	top_row.add_theme_constant_override("separation", 10)
+	top_row.name = "TopRow"
 	_top.add_child(top_row)
 	_btn_menu = Button.new()
-	_btn_menu.custom_minimum_size = Vector2(110, 60)
+	_btn_menu.icon = FestivalUI.icon("pause")
+	_btn_menu.expand_icon = true
+	_btn_menu.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_btn_menu.add_theme_constant_override("icon_max_width", 22)
+	_btn_menu.custom_minimum_size = Vector2(64, 64)
+	for k in ["normal", "hover", "pressed"]:
+		var sb := FestivalUI.glass(18, {"normal": 0.08, "hover": 0.13, "pressed": 0.04}[k])
+		sb.content_margin_left = 14
+		sb.content_margin_right = 14
+		_btn_menu.add_theme_stylebox_override(k, sb)
 	_btn_menu.pressed.connect(_show_home)
 	top_row.add_child(_btn_menu)
-	var info := VBoxContainer.new()
-	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	info.add_theme_constant_override("separation", 0)
-	top_row.add_child(info)
-	_lbl_mode = Label.new()
-	_lbl_mode.add_theme_color_override("font_color", ACCENT)
-	_lbl_mode.clip_text = true
-	info.add_child(_lbl_mode)
-	var stats_row := HBoxContainer.new()
-	stats_row.add_theme_constant_override("separation", 22)
-	info.add_child(stats_row)
-	_lbl_tiles = Label.new()
-	_lbl_time = Label.new()
-	_lbl_score = Label.new()
-	for l in [_lbl_tiles, _lbl_time, _lbl_score]:
-		stats_row.add_child(l)
+	var pill := _glass_panel(18)
+	pill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_row.add_child(pill)
+	var cols := HBoxContainer.new()
+	cols.alignment = BoxContainer.ALIGNMENT_CENTER
+	cols.add_theme_constant_override("separation", 0)
+	pill.add_child(cols)
+	var stat_cols: Array = []
+	for k in 4:
+		if k > 0:
+			var sep := ColorRect.new()
+			sep.color = Color(1, 1, 1, 0.15)
+			sep.custom_minimum_size = Vector2(1, 26)
+			sep.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			cols.add_child(sep)
+			if k == 2:
+				sep.name = "TimeSep"
+		var c := VBoxContainer.new()
+		c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		c.add_theme_constant_override("separation", -4)
+		cols.add_child(c)
+		stat_cols.append(c)
+	_cap_level = _caption("", stat_cols[0], QUIET, 13)
+	_lbl_level = _value("", stat_cols[0], TEXT, 24)
+	_caption(I18n.t("hud_tiles"), stat_cols[1], QUIET, 13).name = "CapTiles"
+	_lbl_tiles = _value("", stat_cols[1], TEXT, 24)
+	_time_col = stat_cols[2]
+	_cap_time = _caption("", stat_cols[2], QUIET, 13)
+	_lbl_time = _value("", stat_cols[2], TEXT, 24)
+	_caption(I18n.t("hud_points"), stat_cols[3], QUIET, 13).name = "CapPoints"
+	_lbl_score = _value("", stat_cols[3], ACCENT, 24)
 
-	_bottom = PanelContainer.new()
+	# Linha do combo: nome, bônus e barra que esvazia.
+	_combo_row = VBoxContainer.new()
+	_combo_row.add_theme_constant_override("separation", 4)
+	_combo_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_top.add_child(_combo_row)
+	var crow := HBoxContainer.new()
+	_combo_row.add_child(crow)
+	_combo_label = Label.new()
+	_combo_label.add_theme_font_override("font", FestivalUI.font("Black"))
+	_combo_label.add_theme_font_size_override("font_size", _fs(22))
+	_combo_label.add_theme_color_override("font_color", FestivalUI.ORANGE_LIGHT)
+	_combo_label.add_theme_color_override("font_shadow_color", Color(1.0, 0.45, 0.15, 0.6))
+	_combo_label.add_theme_constant_override("shadow_outline_size", 10)
+	_combo_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	crow.add_child(_combo_label)
+	_combo_sub = Label.new()
+	_combo_sub.add_theme_font_override("font", FestivalUI.font("SemiBold"))
+	_combo_sub.add_theme_font_size_override("font_size", _fs(14))
+	_combo_sub.add_theme_color_override("font_color", QUIET)
+	_combo_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_combo_sub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	crow.add_child(_combo_sub)
+	_combo_bar = ProgressBar.new()
+	_combo_bar.show_percentage = false
+	_combo_bar.custom_minimum_size = Vector2(0, 8)
+	_combo_row.add_child(_combo_bar)
+	_lbl_mode = Label.new()
+
+	# Botões de poder.
+	_bottom = HBoxContainer.new()
+	_bottom.add_theme_constant_override("separation", 10)
 	_root.add_child(_bottom)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	_bottom.add_child(row)
-	_btn_hint = _button("", _on_hint, row)
-	_btn_undo = _button("", _on_undo, row)
-	_btn_shuffle = _button("", _on_shuffle, row)
+	_btn_hint = _power_button("bulb", FestivalUI.GOLD, _on_hint, _bottom)
+	_btn_undo = _power_button("undo", FestivalUI.TEAL, _on_undo, _bottom)
+	_btn_shuffle = _power_button("shuffle", FestivalUI.LILAC, _on_shuffle, _bottom)
+	_badge_shuffle = _badge(_btn_shuffle)
+
+	_home = Control.new()
+	_home.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_home.visible = false
+	_root.add_child(_home)
+	_home_sky = NightSky.new()
+	_home_sky.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_home.add_child(_home_sky)
+
+	_victory = Control.new()
+	_victory.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_victory.visible = false
+	_root.add_child(_victory)
+
+	_dim = ColorRect.new()
+	_dim.color = Color(0.02, 0.03, 0.1, 0.6)
+	_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_dim.visible = false
+	_root.add_child(_dim)
 
 	_panel = PanelContainer.new()
 	_root.add_child(_panel)
@@ -604,7 +834,10 @@ func _build_ui() -> void:
 	_panel_title = Label.new()
 	_panel_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_panel_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_panel_title.add_theme_color_override("font_color", ACCENT)
+	_panel_title.add_theme_font_override("font", FestivalUI.font("Black"))
+	_panel_title.add_theme_color_override("font_color", Color.WHITE)
+	_panel_title.add_theme_color_override("font_shadow_color", Color(1.0, 0.55, 0.2, 0.55))
+	_panel_title.add_theme_constant_override("shadow_outline_size", 14)
 	box.add_child(_panel_title)
 	_panel_body = VBoxContainer.new()
 	_panel_body.add_theme_constant_override("separation", 12)
@@ -626,6 +859,8 @@ func _open_panel(title: String) -> VBoxContainer:
 		_panel_body.remove_child(c)
 		c.queue_free()
 	_panel.visible = true
+	_dim.visible = not _home.visible
+	_victory.visible = false
 	_center_panel.call_deferred()
 	return _panel_body
 
@@ -645,6 +880,9 @@ func _scroll_body(parent: Control, fraction := 0.6) -> VBoxContainer:
 
 func _close_panel() -> void:
 	_panel.visible = false
+	_dim.visible = false
+	_home.visible = false
+	_victory.visible = false
 
 
 func _label(text: String, parent: Control, color := TEXT, size := 26) -> Label:
@@ -662,32 +900,455 @@ func _label(text: String, parent: Control, color := TEXT, size := 26) -> Label:
 func _message(title: String, text: String, actions: Array) -> void:
 	var body := _open_panel(title)
 	_label(text, body)
-	for a in actions:
-		_button(a[0], a[1], body)
+	for k in actions.size():
+		_button(actions[k][0], actions[k][1], body, 76, k == 0)
 
 
 func _show_home() -> void:
 	_save()
-	var body := _open_panel(I18n.t("title"))
-	_label(I18n.t("subtitle"), body, QUIET, 22)
+	_panel.visible = false
+	_dim.visible = false
+	_victory.visible = false
+	_home.visible = true
+	if _home_body != null:
+		_home.remove_child(_home_body)
+		_home_body.queue_free()
+	var vp := get_viewport_rect().size
+	var col_w: float = min(560.0, vp.x - 40.0)
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 14)
+	_home.add_child(body)
+	_fill(body, (vp.x - col_w) / 2.0, _safe_top() + 18, _safe_bottom() + 18)
+	_home_body = body
+
+	# Fichas do topo: estrelas e sequência.
+	var chips := HBoxContainer.new()
+	body.add_child(chips)
+	chips.add_child(_chip("star", FestivalUI.GOLD, str(stats.total_stars())))
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	chips.add_child(gap)
+	chips.add_child(_chip("flame", FestivalUI.ORANGE, I18n.t("streak_fmt", [stats.current_streak()]).replace(I18n.t("streak_fmt", [0]).split(":")[0] + ": ", "")))
+
+	var top_space := Control.new()
+	top_space.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(top_space)
+
+	# Logo: peça 燈 brilhando, título e subtítulo.
+	var logo := Control.new()
+	logo.custom_minimum_size = Vector2(0, _fs(150))
+	body.add_child(logo)
+	var cx := col_w / 2.0
+	var halo := TextureRect.new()
+	halo.texture = FestivalUI.glow_texture()
+	halo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	halo.size = Vector2(260, 260)
+	halo.position = Vector2(cx - 130, -50)
+	halo.modulate = Color(1.0, 0.6, 0.25, 0.55)
+	logo.add_child(halo)
+	logo.add_child(_tile_card("燈", Color(1.0, 0.3, 0.24), Vector2(cx - 46, 8), Vector2(92, 124), FestivalUI.TEAL, -6.0))
+	var title := Label.new()
+	title.text = I18n.t("title")
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_override("font", FestivalUI.font("Black"))
+	title.add_theme_font_size_override("font_size", _fs(54))
+	title.add_theme_color_override("font_color", Color.WHITE)
+	title.add_theme_color_override("font_shadow_color", Color(1.0, 0.6, 0.25, 0.55))
+	title.add_theme_constant_override("shadow_outline_size", 22)
+	body.add_child(title)
+	var sub := Label.new()
+	sub.text = I18n.t("subtitle").to_upper()
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.add_theme_font_override("font", FestivalUI.font("SemiBold", 5))
+	sub.add_theme_font_size_override("font_size", _fs(17))
+	sub.add_theme_color_override("font_color", FestivalUI.GOLD)
+	body.add_child(sub)
+
+	var mid_space := Control.new()
+	mid_space.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(mid_space)
+
+	# Cartão de vidro com os 3 desafios de hoje.
+	var card := _glass_panel(24)
+	card.get_theme_stylebox("panel").content_margin_top = 16
+	card.get_theme_stylebox("panel").content_margin_bottom = 16
+	body.add_child(card)
+	var cbox := VBoxContainer.new()
+	cbox.add_theme_constant_override("separation", 12)
+	card.add_child(cbox)
+	var head := HBoxContainer.new()
+	cbox.add_child(head)
+	var ht := Label.new()
+	ht.text = I18n.t("today_challenges")
+	ht.add_theme_font_override("font", FestivalUI.font("ExtraBold"))
+	ht.add_theme_font_size_override("font_size", _fs(20))
+	ht.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(ht)
+	_home_timer = Label.new()
+	_home_timer.add_theme_font_size_override("font_size", _fs(14))
+	_home_timer.add_theme_color_override("font_color", QUIET)
+	head.add_child(_home_timer)
+	_update_home_timer()
+	var grid := HBoxContainer.new()
+	grid.add_theme_constant_override("separation", 10)
+	cbox.add_child(grid)
 	var today := Stats.today()
-	var streak := stats.current_streak()
-	if streak > 0:
-		_label(I18n.t("streak_fmt", [streak]), body, QUIET, 22)
+	var list := Stats.challenges_for(today)
+	var icons := {"classico": ["tile", FestivalUI.TEAL], "dourado": ["tile", FestivalUI.GOLD], "tempo": ["clock", Color(1.0, 0.6, 0.35)], "sem_ajuda": ["check", FestivalUI.LILAC]}
+	for k in list.size():
+		var c: Dictionary = list[k]
+		var key: String = {"classico": "classic", "dourado": "golden", "tempo": "timed", "sem_ajuda": "noaid"}[c["type"]]
+		var done := stats.daily_done.has("%s#%d" % [today, k])
+		var ic: Array = icons[c["type"]]
+		grid.add_child(_challenge_chip("check" if done else ic[0], FestivalUI.TEAL if done else ic[1], I18n.t("ch_" + key), done, _start_challenge.bind(today, k)))
+
+	var play_text := I18n.t("continue") if has_game else I18n.t("play_level_fmt", [stats.highest_unlocked_level()])
+	_button(play_text, _on_home_play, body, 76, true)
+	var row := _row(body)
+	_button(I18n.t("free_game"), _show_layouts, row, 58)
+	_button(I18n.t("calendar"), _show_calendar.bind(0, 0), row, 58)
+
+	var low_space := Control.new()
+	low_space.custom_minimum_size = Vector2(0, 6)
+	low_space.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(low_space)
+
+	# Barra de navegação de vidro.
+	var nav := _glass_panel(26)
+	body.add_child(nav)
+	var nrow := HBoxContainer.new()
+	nav.add_child(nrow)
+	var items := [["home", "nav_home", _show_home], ["levels", "nav_levels", _show_levels], ["trophy", "nav_trophies", _show_achievements], ["star", "nav_collection", _show_rewards], ["gear", "nav_settings", _show_settings]]
+	for k in items.size():
+		nrow.add_child(_nav_item(items[k][0], I18n.t(items[k][1]), items[k][2], k == 0))
+	_refit(body, (vp.x - col_w) / 2.0, _safe_top() + 18, _safe_bottom() + 18)
+
+
+func _on_home_play() -> void:
 	if has_game:
-		_button(I18n.t("continue_fmt", [_mode_text()]), _close_panel, body)
-		if board.history.size() + board.redo_stack.size() > 0:
-			_button(I18n.t("rewind"), _show_rewind, body, 60)
-	_button(I18n.t("new_game"), _show_layouts, body)
-	_button(I18n.t("daily_fmt", [stats.day_count(today)]), _show_daily.bind(today), body)
-	_button(I18n.t("levels_fmt", [stats.level_stars.size(), Stats.LEVEL_COUNT]), _show_levels, body)
-	var r1 := _row(body)
-	_button(I18n.t("calendar"), _show_calendar.bind(0, 0), r1, 64)
-	_button(I18n.t("achievements_fmt", [stats.achievements.size(), Stats.ACHIEVEMENTS.size()]), _show_achievements, r1, 64)
-	var r2 := _row(body)
-	_button(I18n.t("rewards"), _show_rewards, r2, 64)
-	_button(I18n.t("stats"), _show_stats, r2, 64)
-	_button(I18n.t("settings"), _show_settings, body, 64)
+		_close_panel()
+	else:
+		_start_level(stats.highest_unlocked_level())
+
+
+func _update_home_timer() -> void:
+	if _home_timer == null or not is_instance_valid(_home_timer):
+		return
+	var now := Time.get_datetime_dict_from_system()
+	var left: int = 86400 - (now["hour"] * 3600 + now["minute"] * 60 + now["second"])
+	_home_timer.text = I18n.t("new_in_fmt", ["%02d:%02d:%02d" % [left / 3600, (left / 60) % 60, left % 60]])
+
+
+func _chip(icon_name: String, color: Color, text: String) -> PanelContainer:
+	var p := _glass_panel(20)
+	p.get_theme_stylebox("panel").content_margin_top = 6
+	p.get_theme_stylebox("panel").content_margin_bottom = 6
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 8)
+	p.add_child(h)
+	h.add_child(_icon(icon_name, color, 20))
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_override("font", FestivalUI.font("ExtraBold"))
+	l.add_theme_font_size_override("font_size", _fs(17))
+	h.add_child(l)
+	return p
+
+
+func _challenge_chip(icon_name: String, color: Color, text: String, done: bool, cb: Callable) -> Button:
+	var b := Button.new()
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.custom_minimum_size = Vector2(0, _fs(84))
+	b.text = text
+	b.icon = FestivalUI.icon(icon_name)
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+	b.add_theme_constant_override("icon_max_width", 24)
+	b.add_theme_color_override("icon_normal_color", color)
+	b.add_theme_color_override("icon_hover_color", color)
+	b.add_theme_color_override("icon_pressed_color", color)
+	b.add_theme_font_size_override("font_size", _fs(14))
+	b.clip_text = true
+	for k in ["normal", "hover", "pressed"]:
+		var sb := FestivalUI.glass(16, 0.06 if k != "hover" else 0.1)
+		sb.bg_color = Color(color, 0.16 if done else 0.08)
+		sb.border_color = Color(color, 0.7 if done else 0.4)
+		sb.shadow_size = 0
+		sb.content_margin_left = 6
+		sb.content_margin_right = 6
+		b.add_theme_stylebox_override(k, sb)
+	b.pressed.connect(cb)
+	return b
+
+
+func _nav_item(icon_name: String, text: String, cb: Callable, active: bool) -> Button:
+	var b := Button.new()
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.custom_minimum_size = Vector2(0, _fs(58))
+	b.text = text
+	b.icon = FestivalUI.icon(icon_name)
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+	b.add_theme_constant_override("icon_max_width", 24)
+	b.add_theme_font_size_override("font_size", _fs(12))
+	var col := FestivalUI.GOLD if active else QUIET
+	for k in ["font_color", "font_hover_color", "font_pressed_color"]:
+		b.add_theme_color_override(k, col)
+	for k in ["icon_normal_color", "icon_hover_color", "icon_pressed_color"]:
+		b.add_theme_color_override(k, col)
+	for k in ["normal", "hover", "pressed"]:
+		b.add_theme_stylebox_override(k, StyleBoxEmpty.new())
+	b.pressed.connect(cb)
+	return b
+
+
+## Peça desenhada em 2D (logo e medalhão): marfim, base colorida, brilho.
+func _tile_card(glyph: String, glyph_color: Color, pos: Vector2, size: Vector2, base: Color, angle: float) -> Panel:
+	var p := Panel.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(1.0, 0.985, 0.95)
+	sb.set_corner_radius_all(int(size.x * 0.22))
+	sb.border_color = base
+	sb.border_width_bottom = int(size.x * 0.08)
+	sb.shadow_color = Color(1.0, 0.82, 0.4, 0.55)
+	sb.shadow_size = 26
+	sb.anti_aliasing = true
+	p.add_theme_stylebox_override("panel", sb)
+	p.position = pos
+	p.size = size
+	p.pivot_offset = size / 2.0
+	p.rotation_degrees = angle
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var l := Label.new()
+	l.text = glyph
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.add_theme_font_override("font", FestivalUI.cjk())
+	l.add_theme_font_size_override("font_size", int(size.x * 0.62))
+	l.add_theme_color_override("font_color", glyph_color)
+	l.set_anchors_preset(Control.PRESET_FULL_RECT)
+	l.offset_bottom = -size.x * 0.06
+	p.add_child(l)
+	return p
+
+
+## Prende um contêiner à tela inteira com margens (lateral, topo, base).
+func _fill(c: Control, side: float, top: float, bottom: float) -> void:
+	if not is_instance_valid(c):
+		return
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	c.offset_left = side
+	c.offset_right = -side
+	c.offset_top = top
+	c.offset_bottom = -bottom
+
+
+## Reaplica as âncoras por alguns quadros, até o layout dos textos assentar.
+func _refit(c: Control, side: float, top: float, bottom: float) -> void:
+	for i in 3:
+		await get_tree().process_frame
+		if not is_instance_valid(c):
+			return
+		_fill(c, side, top, bottom)
+
+
+func _safe_top() -> float:
+	var vp := get_viewport_rect().size
+	var safe := DisplayServer.get_display_safe_area()
+	var win := DisplayServer.window_get_size()
+	if win.y > 0 and safe.size.y > 0:
+		return clamp(safe.position.y * vp.y / float(win.y), 0.0, vp.y * 0.12)
+	return 0.0
+
+
+func _safe_bottom() -> float:
+	var vp := get_viewport_rect().size
+	var safe := DisplayServer.get_display_safe_area()
+	var win := DisplayServer.window_get_size()
+	if win.y > 0 and safe.size.y > 0:
+		return clamp((win.y - safe.end.y) * vp.y / float(win.y), 0.0, vp.y * 0.12)
+	return 0.0
+
+
+## Tela de vitória: medalhão com anel arco-íris, estrelas, resumo e recompensa.
+func _show_victory(stars: int, subtitle: String, actions: Array, reward_title: String, reward_sub: String) -> void:
+	_panel.visible = false
+	_dim.visible = false
+	_home.visible = false
+	for c in _victory.get_children():
+		_victory.remove_child(c)
+		c.queue_free()
+	_victory.visible = true
+	var vp := get_viewport_rect().size
+	var sky := NightSky.new()
+	sky.lantern_count = 12
+	sky.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_victory.add_child(sky)
+	var col_w: float = min(560.0, vp.x - 40.0)
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 14)
+	_victory.add_child(body)
+	_fill(body, (vp.x - col_w) / 2.0, _safe_top() + 24, _safe_bottom() + 24)
+	var top_space := Control.new()
+	top_space.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(top_space)
+
+	var medal := Control.new()
+	var md: int = _fs(230)
+	medal.custom_minimum_size = Vector2(0, md)
+	body.add_child(medal)
+	var cx := col_w / 2.0
+	var halo := TextureRect.new()
+	halo.texture = FestivalUI.glow_texture()
+	halo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	halo.size = Vector2(md * 1.6, md * 1.6)
+	halo.position = Vector2(cx - md * 0.8, -md * 0.3)
+	halo.modulate = Color(1.0, 0.62, 0.25, 0.6)
+	medal.add_child(halo)
+	var ring := TextureRect.new()
+	ring.texture = FestivalUI.rainbow_ring()
+	ring.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ring.size = Vector2(md, md)
+	ring.position = Vector2(cx - md / 2.0, 0)
+	ring.pivot_offset = ring.size / 2.0
+	medal.add_child(ring)
+	var spin := create_tween().set_loops()
+	spin.tween_property(ring, "rotation", TAU, 12.0).from(0.0)
+	var disc := Panel.new()
+	var dsb := StyleBoxFlat.new()
+	dsb.bg_color = Color(0.12, 0.15, 0.4)
+	dsb.set_corner_radius_all(int(md * 0.36))
+	dsb.anti_aliasing = true
+	disc.add_theme_stylebox_override("panel", dsb)
+	disc.size = Vector2(md * 0.72, md * 0.72)
+	disc.position = Vector2(cx - md * 0.36, md * 0.14)
+	disc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	medal.add_child(disc)
+	var card := _tile_card("勝", Color(1.0, 0.23, 0.19), Vector2(cx - md * 0.2, md * 0.24), Vector2(md * 0.4, md * 0.52), FestivalUI.GOLD, -4.0)
+	medal.add_child(card)
+	card.scale = Vector2(0.4, 0.4)
+	create_tween().tween_property(card, "scale", Vector2.ONE, 0.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+	# Estrelas aparecem uma a uma.
+	var srow := HBoxContainer.new()
+	srow.alignment = BoxContainer.ALIGNMENT_CENTER
+	srow.add_theme_constant_override("separation", 8)
+	body.add_child(srow)
+	for k in 3:
+		var big := k == 1
+		var sz: int = _fs(68 if big else 50)
+		var holder := Control.new()
+		holder.custom_minimum_size = Vector2(sz, sz)
+		srow.add_child(holder)
+		var st := _icon("star", FestivalUI.GOLD if k < stars else Color(1, 1, 1, 0.18), sz)
+		st.size = Vector2(sz, sz)
+		st.pivot_offset = st.size / 2.0
+		st.scale = Vector2.ZERO
+		holder.add_child(st)
+		if k < stars:
+			var gl := TextureRect.new()
+			gl.texture = FestivalUI.glow_texture()
+			gl.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			gl.size = Vector2(sz, sz) * 1.8
+			gl.position = -Vector2(sz, sz) * 0.4
+			gl.modulate = Color(1.0, 0.82, 0.4, 0.5)
+			gl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			holder.add_child(gl)
+			holder.move_child(gl, 0)
+		var tw := create_tween()
+		tw.tween_interval(0.35 + 0.22 * k)
+		tw.tween_property(st, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+	var headline: String = [I18n.t("win_good"), I18n.t("win_good"), I18n.t("win_great"), I18n.t("win_perfect")][stars]
+	var title := Label.new()
+	title.text = headline
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_override("font", FestivalUI.font("Black"))
+	title.add_theme_font_size_override("font_size", _fs(56))
+	title.add_theme_color_override("font_color", Color.WHITE)
+	title.add_theme_color_override("font_shadow_color", Color(1.0, 0.6, 0.25, 0.65))
+	title.add_theme_constant_override("shadow_outline_size", 26)
+	body.add_child(title)
+	var sub := _caption(subtitle, body, QUIET, 17)
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sub.custom_minimum_size = Vector2(col_w, 0)
+
+	var stats_row := HBoxContainer.new()
+	stats_row.add_theme_constant_override("separation", 10)
+	body.add_child(stats_row)
+	var vals := [[I18n.t("stat_time"), _fmt_time(seconds), TEXT], [I18n.t("stat_points"), _fmt_points(score), FestivalUI.GOLD], [I18n.t("stat_combo"), "x%d" % max(1, _best_combo), TEXT]]
+	for v in vals:
+		var g := _glass_panel(18)
+		g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		stats_row.add_child(g)
+		var vb := VBoxContainer.new()
+		vb.add_theme_constant_override("separation", -2)
+		g.add_child(vb)
+		_caption(v[0], vb, QUIET, 12)
+		_value(v[1], vb, v[2], 22)
+
+	if reward_title != "":
+		var rw := _glass_panel(20)
+		var rsb: StyleBoxFlat = rw.get_theme_stylebox("panel")
+		rsb.border_color = Color(1.0, 0.82, 0.4, 0.5)
+		body.add_child(rw)
+		var rh := HBoxContainer.new()
+		rh.add_theme_constant_override("separation", 12)
+		rw.add_child(rh)
+		var badge := Panel.new()
+		var bsb := StyleBoxFlat.new()
+		bsb.bg_color = FestivalUI.ORANGE
+		bsb.set_corner_radius_all(12)
+		bsb.shadow_color = Color(1.0, 0.48, 0.18, 0.7)
+		bsb.shadow_size = 10
+		badge.add_theme_stylebox_override("panel", bsb)
+		badge.custom_minimum_size = Vector2(44, 44)
+		badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		rh.add_child(badge)
+		var bi := _icon("star", Color.WHITE, 24)
+		bi.position = Vector2(10, 10)
+		bi.size = Vector2(24, 24)
+		badge.add_child(bi)
+		var rv := VBoxContainer.new()
+		rv.add_theme_constant_override("separation", -2)
+		rv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rh.add_child(rv)
+		var rt := Label.new()
+		rt.text = reward_title
+		rt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		rt.custom_minimum_size = Vector2(col_w - 110, 0)
+		rt.add_theme_font_override("font", FestivalUI.font("ExtraBold"))
+		rt.add_theme_font_size_override("font_size", _fs(16))
+		rv.add_child(rt)
+		var rs := Label.new()
+		rs.text = reward_sub
+		rs.add_theme_font_size_override("font_size", _fs(13))
+		rs.add_theme_color_override("font_color", QUIET)
+		rv.add_child(rs)
+
+	var low := Control.new()
+	low.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(low)
+	var brow := HBoxContainer.new()
+	brow.add_theme_constant_override("separation", 12)
+	body.add_child(brow)
+	var home := Button.new()
+	home.icon = FestivalUI.icon("home")
+	home.expand_icon = true
+	home.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	home.add_theme_constant_override("icon_max_width", 26)
+	home.custom_minimum_size = Vector2(_fs(66), _fs(66))
+	for k in ["normal", "hover", "pressed"]:
+		var hsb := FestivalUI.glass(33, {"normal": 0.08, "hover": 0.13, "pressed": 0.04}[k])
+		hsb.content_margin_left = 18
+		hsb.content_margin_right = 18
+		home.add_theme_stylebox_override(k, hsb)
+	home.pressed.connect(_show_home)
+	brow.add_child(home)
+	if not actions.is_empty():
+		var main := _button(actions[0][0], actions[0][1], brow, 76, true)
+		main.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_refit(body, (vp.x - col_w) / 2.0, _safe_top() + 24, _safe_bottom() + 24)
 
 
 func _show_layouts() -> void:
@@ -1150,24 +1811,23 @@ func _center_panel() -> void:
 
 func _layout() -> void:
 	var vp := get_viewport_rect().size
-	var safe := DisplayServer.get_display_safe_area()
-	var win := DisplayServer.window_get_size()
-	var top_inset := 0.0
-	var bottom_inset := 0.0
-	if win.y > 0 and safe.size.y > 0:
-		var k := vp.y / float(win.y)
-		top_inset = safe.position.y * k
-		bottom_inset = (win.y - safe.end.y) * k
-	_top.get_theme_stylebox("panel").content_margin_top = 12 + top_inset
-	_bottom.get_theme_stylebox("panel").content_margin_bottom = 14 + bottom_inset
-	_top.reset_size()
-	_bottom.reset_size()
-	_top.position = Vector2.ZERO
-	_top.size.x = vp.x
-	_bottom.size.x = vp.x
-	_bottom.position = Vector2(0, vp.y - _bottom.size.y)
-	var margin := 10.0
-	var area := Rect2(margin, _top.size.y + margin, vp.x - margin * 2, vp.y - _top.size.y - _bottom.size.y - margin * 2)
+	var top_inset := _safe_top()
+	var bottom_inset := _safe_bottom()
+	var margin := 16.0
+	var row: Control = _top.get_node("TopRow")
+	row.position = Vector2(margin, top_inset + 12)
+	row.size = Vector2(vp.x - margin * 2, 64)
+	_combo_row.position = Vector2(margin + 4, top_inset + 12 + 64 + 12)
+	_combo_row.size = Vector2(vp.x - margin * 2 - 8, 40)
+	_top.size = Vector2(vp.x, top_inset + 12 + 64 + 12 + 40)
+	var bw: float = min(vp.x - margin * 2, 520.0)
+	_bottom.size = Vector2(bw, _fs(66) + _fs(28))
+	_bottom.position = Vector2((vp.x - bw) / 2.0, vp.y - bottom_inset - 18 - _bottom.size.y)
+	var area := Rect2(10, _top.size.y + 8, vp.x - 20, _bottom.position.y - _top.size.y - 16)
 	view.set_area(area)
 	if _panel.visible:
 		_center_panel.call_deferred()
+	if _home.visible:
+		_show_home.call_deferred()
+
+

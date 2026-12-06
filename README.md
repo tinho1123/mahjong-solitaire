@@ -8,12 +8,13 @@ Cada push na `main` gera um APK novo em **[Releases](../../releases/latest)**. N
 
 ## O que já tem
 
+- Visual "Festival das Lanternas": céu noturno com lanternas subindo, botões laranja brilhantes, painéis de vidro, peças com brilho e tela de vitória com medalhão
 - Tabuleiro 3D desenhado com MultiMesh (3 chamadas de desenho), iluminação, sombras e peças arredondadas
 - 20 layouts, todos validados no CI para sempre terem solução
 - 3 desafios por dia (Clássico, Peças Douradas, Contra o tempo, Sem ajuda) e calendário com medalhas mensais
 - 100 níveis com dificuldade crescente
 - 16 conquistas e recompensas: conjuntos de peças e cenários liberados por estrelas
-- 6 conjuntos de peças (incluindo alto contraste) e 5 cenários animados (vaga-lumes, pétalas, lanternas)
+- 7 conjuntos de peças (incluindo alto contraste) e 6 cenários animados (vaga-lumes, pétalas, lanternas)
 - Português, inglês e espanhol
 - Acessibilidade: alto contraste, números nas peças, peças grandes, texto grande, vibração
 - Música de cordas dedilhadas e sons gerados por código

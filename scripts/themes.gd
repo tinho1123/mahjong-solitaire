@@ -2,8 +2,9 @@ class_name Themes
 extends RefCounted
 ## Conjuntos de peças e mesas (cenários). "stars" = estrelas para desbloquear.
 
-const TILE_SET_IDS := ["jade", "osso", "contraste", "madeira", "rubi", "obsidiana"]
+const TILE_SET_IDS := ["festival", "jade", "osso", "contraste", "madeira", "rubi", "obsidiana"]
 const TILE_SETS := {
+	"festival": {"face": Color(1.0, 0.99, 0.965), "body": Color(0.96, 0.93, 0.86), "back": Color(0.16, 0.72, 0.67), "roughness": 0.28, "stars": 0},
 	"jade": {"face": Color(0.985, 0.965, 0.91), "body": Color(0.93, 0.89, 0.8), "back": Color(0.09, 0.47, 0.38), "roughness": 0.32, "stars": 0},
 	"osso": {"face": Color(0.995, 0.985, 0.955), "body": Color(0.95, 0.92, 0.86), "back": Color(0.7, 0.55, 0.36), "roughness": 0.45, "stars": 0},
 	"contraste": {"face": Color(1, 1, 1), "body": Color(0.86, 0.86, 0.86), "back": Color(0.05, 0.05, 0.08), "roughness": 0.5, "stars": 0, "contrast": true},
@@ -14,8 +15,9 @@ const TILE_SETS := {
 
 ## pattern: 0 feltro, 1 madeira, 2 areia, 3 pedra
 ## particles: none, fireflies, petals, lanterns
-const TABLE_IDS := ["feltro", "noite", "terracota", "jardim", "templo"]
+const TABLE_IDS := ["festival", "feltro", "noite", "terracota", "jardim", "templo"]
 const TABLES := {
+	"festival": {"center": Color(0.14, 0.19, 0.43), "edge": Color(0.03, 0.043, 0.14), "panel": Color(0.055, 0.075, 0.2, 0.94), "button": Color(0.14, 0.2, 0.45), "pattern": 0, "particles": "lanterns", "stars": 0},
 	"feltro": {"center": Color(0.075, 0.3, 0.2), "edge": Color(0.015, 0.075, 0.05), "panel": Color(0.04, 0.16, 0.11, 0.94), "button": Color(0.13, 0.36, 0.26), "pattern": 0, "particles": "none", "stars": 0},
 	"noite": {"center": Color(0.09, 0.17, 0.34), "edge": Color(0.015, 0.03, 0.08), "panel": Color(0.03, 0.06, 0.15, 0.94), "button": Color(0.14, 0.24, 0.45), "pattern": 0, "particles": "fireflies", "stars": 0},
 	"terracota": {"center": Color(0.42, 0.21, 0.13), "edge": Color(0.1, 0.04, 0.025), "panel": Color(0.16, 0.07, 0.04, 0.94), "button": Color(0.45, 0.22, 0.13), "pattern": 3, "particles": "none", "stars": 20},
@@ -25,11 +27,11 @@ const TABLES := {
 
 
 static func tile_set(id: String) -> Dictionary:
-	return TILE_SETS.get(id, TILE_SETS["jade"])
+	return TILE_SETS.get(id, TILE_SETS["festival"])
 
 
 static func table(id: String) -> Dictionary:
-	return TABLES.get(id, TABLES["feltro"])
+	return TABLES.get(id, TABLES["festival"])
 
 
 static func tile_set_name(id: String) -> String:
