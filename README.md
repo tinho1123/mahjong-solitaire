@@ -20,6 +20,7 @@ Cada push na `main` gera um APK novo em **[Releases](../../releases/latest)**. N
 - Música de cordas dedilhadas e sons gerados por código
 - Voltar no tempo, entrada animada das peças, combo com tremor de câmera, confete e câmera girando na vitória
 - Backup do progresso por código (sem servidor)
+- Modo Zen, presente diário, lembrete diário (notificação local, perguntado depois da primeira vitória) e relatório de erros no aparelho
 - Monetização sem forçar ninguém: anúncios com recompensa opcionais, tela cheia com limites, Remover anúncios, pacotes de dicas, temas premium e Passe da Lanterna (nas APKs do GitHub, tudo em modo teste, sem cobrança). Detalhes em `docs/monetizacao.md`
 - Gráficos automáticos para aparelhos fracos
 
