@@ -76,9 +76,6 @@ jobs:
       - name: Importar projeto
         run: ~/godot/godot --headless --path . --import
 
-      - name: Instalar template de build Gradle
-        run: ~/godot/godot --headless --path . --install-android-build-template
-
       - name: Testes da lógica (1000 tabuleiros)
         run: ~/godot/godot --headless --path . -s tests/test_board.gd -- 1000
 
@@ -120,7 +117,7 @@ jobs:
           GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'mahjong123' }}
         run: |
           mkdir -p build
-          ~/godot/godot --headless --path . --export-release "Android" build/jade-lantern.apk
+          ~/godot/godot --headless --path . --install-android-build-template --export-release "Android" build/jade-lantern.apk
           test -s build/jade-lantern.apk
           rm -f "$RUNNER_TEMP/release.jks"
           ls -la build
