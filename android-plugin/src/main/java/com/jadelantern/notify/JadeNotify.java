@@ -10,7 +10,6 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
 
-import androidx.annotation.NonNull;
 
 import org.godotengine.godot.Godot;
 import org.godotengine.godot.plugin.GodotPlugin;
@@ -23,7 +22,6 @@ public class JadeNotify extends GodotPlugin {
         super(godot);
     }
 
-    @NonNull
     @Override
     public String getPluginName() {
         return "JadeNotify";
