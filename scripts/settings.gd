@@ -4,7 +4,8 @@ extends RefCounted
 
 const PATH := "user://config.cfg"
 const KEYS := ["tile_set", "table", "show_numbers", "dim_blocked", "sound", "music", "timer", "layout",
-	"tutorial_done", "quality", "auto_low", "lang", "large_tiles", "big_text", "vibrate", "theme_v"]
+	"tutorial_done", "quality", "auto_low", "lang", "large_tiles", "big_text", "vibrate", "theme_v",
+	"notify", "notify_asked"]
 
 var tile_set := "festival"
 var table := "festival"
@@ -25,6 +26,9 @@ var big_text := false
 var vibrate := true
 ## Versão do visual: na troca para o Festival (2), todos passam a usá-lo.
 var theme_v := 0
+## Lembrete diário (notificação local) e se já perguntamos ao jogador.
+var notify := false
+var notify_asked := false
 
 
 func high_quality() -> bool:

@@ -131,6 +131,11 @@ func _init() -> void:
 		v.tap(p[1])
 	await _frames(45)
 	_shot("20_vitoria_nivel")
+
+	scene._start("zen", "tartaruga")
+	await _frames(40)
+	_shot("21_zen")
+	await _panel("_show_errors", "22_relatorio_erros")
 	quit()
 
 

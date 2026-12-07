@@ -5,7 +5,7 @@ config_version=5
 
 config/name="Jade Lantern"
 config/description="Jade Lantern: Mahjong Solitaire clássico em 3D, sempre com solução."
-config/version="0.6.0"
+config/version="0.7.0"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.5", "GL Compatibility")
 config/icon="res://assets/brand/icon.png"
@@ -36,3 +36,7 @@ environment/defaults/default_clear_color=Color(0.027, 0.043, 0.133, 1)
 [jade]
 
 monetization/mode="preview"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/jade_notify/plugin.cfg")

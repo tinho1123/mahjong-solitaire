@@ -20,6 +20,7 @@ var board := Board.new()
 var view := BoardView3D.new()
 var sfx := Sfx.new()
 var shop := Shop.new()
+var notifier := Notifier.new()
 
 # Partida atual
 var mode := "livre"          # livre | nivel | diario
@@ -83,6 +84,7 @@ var _cal_month := 0
 
 
 func _ready() -> void:
+	ErrorLog.start()
 	settings.load_file()
 	stats.load_file()
 	add_child(sfx)
@@ -124,7 +126,7 @@ func _fs(size: int) -> int:
 
 
 func _update_music() -> void:
-	var track := 1 if settings.table in ["noite", "templo"] else 0
+	var track := 1 if settings.table in ["noite", "templo"] or mode == "zen" else 0
 	sfx.set_music(settings.music, track)
 
 
@@ -196,11 +198,12 @@ func _start(new_mode: String, new_layout: String, new_level := 0, ch := {}, game
 		await get_tree().process_frame
 	_setup_game(new_mode, new_layout, new_level, ch, game_seed, difficulty)
 	has_game = true
+	_update_music()
 	_perf_time = 0.0
 	_perf_frames = 0
 	stats.played += 1
 	stats.save_file()
-	if new_mode == "livre":
+	if new_mode == "livre" or new_mode == "zen":
 		settings.layout = new_layout
 		settings.save_file()
 	_close_panel()
@@ -247,7 +250,7 @@ func _update_combo_bar() -> void:
 	if _combo_bar == null:
 		return
 	var left := COMBO_WINDOW - (seconds - last_pair_time)
-	var active := combo > 0 and left > 0.0 and has_game and not finished
+	var active := combo > 0 and left > 0.0 and has_game and not finished and mode != "zen"
 	_combo_label.visible = active
 	_combo_bar.visible = active
 	_combo_sub.visible = true
@@ -294,7 +297,8 @@ func _on_pair_removed(a: int, b: int) -> void:
 		text += "  " + I18n.t("combo_fmt", [combo + 1])
 	if combo >= 2:
 		view.camera_shake(0.18 + 0.03 * min(combo, 6))
-	_float_text(text, where, ACCENT if golden_hit or combo > 0 else TEXT)
+	if mode != "zen":
+		_float_text(text, where, ACCENT if golden_hit or combo > 0 else TEXT)
 	_refresh()
 	if board.is_won() or (_golden_mode() and board.golden_remaining() == 0):
 		_win()
@@ -304,6 +308,8 @@ func _on_pair_removed(a: int, b: int) -> void:
 
 
 func _stars() -> int:
+	if mode == "zen":
+		return 3
 	var aids := _aids()
 	return 3 if aids == 0 else 2 if aids <= 3 else 1
 
@@ -337,6 +343,10 @@ func _win() -> void:
 			var parts := date.split("-")
 			ctx["medal"] = stats.month_medal(int(parts[0]), int(parts[1])) > 0
 			actions.append([I18n.t("daily"), _show_daily.bind(date)])
+			actions.append([I18n.t("menu"), _show_home])
+		"zen":
+			title = I18n.t("zen_done")
+			actions.append([I18n.t("play_again"), _start.bind("zen", _next_zen_layout())])
 			actions.append([I18n.t("menu"), _show_home])
 		_:
 			actions.append([I18n.t("play_again"), _start.bind("livre", layout_id)])
@@ -409,6 +419,10 @@ func _time_up() -> void:
 
 
 func _stuck() -> void:
+	if mode == "zen":
+		_toast(I18n.t("zen_auto_shuffle"))
+		_do_shuffle(false, true)
+		return
 	if not _no_aids() and shuffles_left <= 0 and _limited():
 		var opts: Array = []
 		if shop.shuffles > 0:
@@ -578,6 +592,13 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST \
 			or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		_save()
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
+		ErrorLog.stop()
+		if settings.notify:
+			notifier.schedule(stats.day_count(Stats.today()), stats.current_streak())
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		ErrorLog.resume()
+		notifier.cancel()
 
 
 # ---------- HUD ----------
@@ -608,13 +629,23 @@ func _refresh() -> void:
 		"diario":
 			_cap_level.text = I18n.t("hud_daily")
 			_lbl_level.text = "%d/3" % (int(challenge.get("k", 0)) + 1)
+		"zen":
+			_cap_level.text = I18n.t("hud_mode")
+			_lbl_level.text = I18n.t("zen")
 		_:
 			_cap_level.text = I18n.t("hud_mode")
 			_lbl_level.text = I18n.t("hud_free")
 	_lbl_tiles.text = str(board.remaining())
 	_lbl_score.text = _fmt_points(score)
+	_lbl_score.get_parent().visible = mode != "zen"
+	var psep := _lbl_score.get_parent().get_parent().get_node_or_null("PointsSep")
+	if psep:
+		psep.visible = mode != "zen"
 	var limit := _time_limit()
-	_time_col.visible = settings.timer or limit > 0.0
+	_time_col.visible = (settings.timer or limit > 0.0) and mode != "zen"
+	var tsep := _time_col.get_parent().get_node_or_null("TimeSep")
+	if tsep:
+		tsep.visible = _time_col.visible
 	_cap_time.text = I18n.t("hud_left") if limit > 0.0 else I18n.t("hud_time")
 	_lbl_time.text = _fmt_time(max(0.0, limit - seconds)) if limit > 0.0 else _fmt_time(seconds)
 	_lbl_mode.text = _mode_text()
@@ -832,6 +863,8 @@ func _build_ui() -> void:
 			cols.add_child(sep)
 			if k == 2:
 				sep.name = "TimeSep"
+			elif k == 3:
+				sep.name = "PointsSep"
 		var c := VBoxContainer.new()
 		c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		c.add_theme_constant_override("separation", -4)
@@ -1089,6 +1122,7 @@ func _show_home() -> void:
 	_button(play_text, _on_home_play, body, 76, true)
 	var row := _row(body)
 	_button(I18n.t("free_game"), _show_layouts, row, 58)
+	_button(I18n.t("zen"), _start.bind("zen", _next_zen_layout()), row, 58)
 	_button(I18n.t("calendar"), _show_calendar.bind(0, 0), row, 58)
 
 	var low_space := Control.new()
@@ -1107,6 +1141,13 @@ func _show_home() -> void:
 	_refit(body, (vp.x - col_w) / 2.0, _safe_top() + 18, _safe_bottom() + 18)
 	if shop.claim_pass_bonus():
 		_toast(I18n.t("pass_bonus_fmt", [Shop.PASS_DAILY_HINTS, Shop.PASS_DAILY_SHUFFLES]))
+	if Shop.enabled() and shop.claim_daily_gift():
+		_toast(I18n.t("daily_gift_fmt", [Shop.DAILY_GIFT_HINTS]))
+	if notifier.available() and not settings.notify_asked and stats.won >= 1:
+		settings.notify_asked = true
+		settings.save_file()
+		_message(I18n.t("notify_ask_title"), I18n.t("notify_ask_text"),
+			[[I18n.t("notify_yes"), _enable_notify], [I18n.t("notify_no"), _close_panel]])
 
 
 func _on_home_play() -> void:
@@ -1298,7 +1339,7 @@ func _show_victory(stars: int, subtitle: String, actions: Array, reward_title: S
 	ring.position = Vector2(cx - md / 2.0, 0)
 	ring.pivot_offset = ring.size / 2.0
 	medal.add_child(ring)
-	var spin := create_tween().set_loops()
+	var spin := ring.create_tween().set_loops()
 	spin.tween_property(ring, "rotation", TAU, 12.0).from(0.0)
 	var disc := Panel.new()
 	var dsb := StyleBoxFlat.new()
@@ -1661,6 +1702,8 @@ func _show_settings() -> void:
 	_button(I18n.t("set_sound_fmt", [_onoff(settings.sound)]), _toggle.bind("sound"), list, h)
 	_button(I18n.t("set_music_fmt", [_onoff(settings.music)]), _toggle.bind("music"), list, h)
 	_button(I18n.t("set_timer_fmt", [_onoff(settings.timer)]), _toggle.bind("timer"), list, h)
+	if notifier.available():
+		_button(I18n.t("set_notify_fmt", [_onoff(settings.notify)]), _toggle_notify, list, h)
 	var q := I18n.t({"alta": "q_high", "baixa": "q_low"}.get(settings.quality, "q_auto_low" if settings.auto_low else "q_auto_high"))
 	_button(I18n.t("set_graphics_fmt", [q]), _cycle_quality, list, h)
 	_button(I18n.t("backup"), _show_backup, list, h)
@@ -1668,6 +1711,7 @@ func _show_settings() -> void:
 		_button(I18n.t("shop"), _show_shop, list, h)
 		_button(I18n.t("shop_restore"), _restore_purchases, list, h)
 	_button(I18n.t("privacy"), _open_privacy, list, h)
+	_button(I18n.t("error_report_fmt", [ErrorLog.count()]), _show_errors, list, h)
 	_button(I18n.t("how_to_play"), _show_tutorial, list, h)
 	_button(I18n.t("back"), _show_home, body, 60)
 
@@ -2188,3 +2232,52 @@ func _restore_purchases() -> void:
 
 func _open_privacy() -> void:
 	OS.shell_open(PRIVACY_URL)
+
+# ---------- Zen, lembrete diário e relatório de erros ----------
+
+## Zen alterna entre os layouts já vencidos (ou os primeiros, no começo).
+func _next_zen_layout() -> String:
+	var ids: Array = Layouts.all_ids()
+	var won: Array = ids.filter(func(id): return stats.layouts_won.has(id))
+	var pool: Array = won if won.size() >= 3 else ids.slice(0, 5)
+	return pool[randi() % pool.size()]
+
+
+func _enable_notify() -> void:
+	_close_panel()
+	settings.notify = true
+	settings.save_file()
+	if not notifier.has_permission():
+		notifier.request_permission()
+	_toast(I18n.t("notify_on"))
+
+
+func _toggle_notify() -> void:
+	if settings.notify:
+		settings.notify = false
+		settings.save_file()
+		notifier.cancel()
+	else:
+		_enable_notify()
+	_show_settings()
+
+
+func _show_errors() -> void:
+	var body := _open_panel(I18n.t("error_report"))
+	_label(I18n.t("error_report_text"), body, QUIET, 15)
+	var list := _scroll_body(body, 0.42)
+	var l := _label(ErrorLog.report(40), list, TEXT, 13)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_button(I18n.t("error_copy"), _copy_errors, body, 60, true)
+	_button(I18n.t("error_clear"), _clear_errors, body, 56)
+	_button(I18n.t("back"), _show_settings, body, 56)
+
+
+func _copy_errors() -> void:
+	DisplayServer.clipboard_set(ErrorLog.report(200))
+	_toast(I18n.t("copied"))
+
+
+func _clear_errors() -> void:
+	ErrorLog.clear()
+	_show_errors()

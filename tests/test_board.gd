@@ -210,6 +210,22 @@ func _init() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Stats.PATH))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Settings.PATH))
 
+	# Presente diário, lembrete e registro de erros.
+	var sg := Shop.new()
+	check(sg.claim_daily_gift() and sg.hints == 1 and not sg.claim_daily_gift(), "presente diário 1 vez por dia")
+	sg.free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Shop.PATH))
+	var pm := Notifier.plan({"hour": 8, "minute": 0, "second": 0}, 0, 0)
+	check(pm[0] == 11 * 3600 and pm[1] == "notif_evening_title", "lembrete das 19h se os desafios estão pendentes")
+	var pn := Notifier.plan({"hour": 21, "minute": 30, "second": 0}, 0, 4)
+	check(pn[0] == 12 * 3600 + 1800 and pn[1] == "notif_morning_title", "lembrete das 10h do dia seguinte")
+	var pd := Notifier.plan({"hour": 9, "minute": 0, "second": 0}, 3, 4)
+	check(pd[0] == 3600, "desafios feitos: lembrete só de manhã")
+	ErrorLog.clear()
+	ErrorLog.write("teste")
+	check(ErrorLog.count() == 1 and ErrorLog.report().contains("teste"), "registro de erros grava e relata")
+	ErrorLog.clear()
+
 	# Textos: as 3 línguas têm as mesmas chaves.
 	for l in I18n.LANGS:
 		for k in I18n.STRINGS["pt"]:

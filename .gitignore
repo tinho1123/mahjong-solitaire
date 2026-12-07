@@ -26,3 +26,8 @@ mono_crash.*.json
 
 # Saídas de build
 build/
+android/build/
+android/.build_version
+android-plugin/build/
+android-plugin/.gradle/
+addons/jade_notify/bin/*.aar

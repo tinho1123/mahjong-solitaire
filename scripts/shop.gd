@@ -34,6 +34,7 @@ const INTERSTITIAL_AFTER_REWARDED := 120
 const PASS_DAYS := 30
 const PASS_DAILY_HINTS := 5
 const PASS_DAILY_SHUFFLES := 2
+const DAILY_GIFT_HINTS := 1
 
 ## kind: once (não consumível), consumable ou subscription.
 const PRODUCTS := {
@@ -58,6 +59,7 @@ var last_interstitial := 0
 var last_rewarded := 0
 var rewarded_day := ""
 var rewarded_count := 0
+var gift_day := ""
 
 var _layer: CanvasLayer
 var _busy := false
@@ -89,7 +91,7 @@ func to_dict() -> Dictionary:
 		"hints": hints, "shuffles": shuffles, "owned": owned, "pass_until": pass_until,
 		"pass_claim": pass_claim, "install_day": install_day, "games_since_ad": games_since_ad,
 		"last_interstitial": last_interstitial, "last_rewarded": last_rewarded,
-		"rewarded_day": rewarded_day, "rewarded_count": rewarded_count,
+		"rewarded_day": rewarded_day, "rewarded_count": rewarded_count, "gift_day": gift_day,
 	}
 
 
@@ -105,6 +107,7 @@ func from_dict(d: Dictionary) -> void:
 	last_rewarded = int(d.get("last_rewarded", 0))
 	rewarded_day = str(d.get("rewarded_day", ""))
 	rewarded_count = int(d.get("rewarded_count", 0))
+	gift_day = str(d.get("gift_day", ""))
 
 
 ## Dados vindos de um código de backup. Na versão da loja, compras e passe
@@ -178,6 +181,16 @@ func claim_pass_bonus() -> bool:
 	pass_claim = Stats.today()
 	hints += PASS_DAILY_HINTS
 	shuffles += PASS_DAILY_SHUFFLES
+	save_file()
+	return true
+
+
+## Presente diário para todos: 1 dica por abrir o jogo. Devolve true se entregou.
+func claim_daily_gift() -> bool:
+	if gift_day == Stats.today():
+		return false
+	gift_day = Stats.today()
+	hints += DAILY_GIFT_HINTS
 	save_file()
 	return true
 

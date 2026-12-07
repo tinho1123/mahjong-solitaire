@@ -19,7 +19,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -35,7 +35,7 @@ jobs:
           path: |
             ~/godot
             ~/.local/share/godot/export_templates
-          key: godot-${{ env.GODOT_VERSION }}-android
+          key: godot-${{ env.GODOT_VERSION }}-android-gradle
 
       - name: Baixar Godot e templates
         if: steps.cache-godot.outputs.cache-hit != 'true'
@@ -48,8 +48,18 @@ jobs:
           curl -sSL -o templates.tpz "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
           dest=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
           mkdir -p "$dest"
-          unzip -q -j templates.tpz "templates/android_release.apk" "templates/android_debug.apk" "templates/version.txt" -d "$dest"
+          unzip -q -j templates.tpz "templates/android_release.apk" "templates/android_debug.apk" "templates/android_source.zip" "templates/version.txt" -d "$dest"
           rm templates.tpz
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Plugin de notificações (AAR)
+        run: |
+          gradle -p android-plugin assembleRelease --no-daemon -q
+          cp android-plugin/build/outputs/aar/jade-notify-release.aar addons/jade_notify/bin/jade-notify.aar
+          ls -la addons/jade_notify/bin
 
       - name: Configurar SDK do Android no Godot
         run: |
@@ -65,6 +75,9 @@ jobs:
 
       - name: Importar projeto
         run: ~/godot/godot --headless --path . --import
+
+      - name: Instalar template de build Gradle
+        run: ~/godot/godot --headless --path . --install-android-build-template
 
       - name: Testes da lógica (1000 tabuleiros)
         run: ~/godot/godot --headless --path . -s tests/test_board.gd -- 1000
