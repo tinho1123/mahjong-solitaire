@@ -105,11 +105,12 @@ func _ready() -> void:
 		_buzz(50))
 	_build_ui()
 	get_viewport().size_changed.connect(_layout)
-	await view.apply_theme(settings.tile_set, settings.table, settings.show_numbers)
+	await _apply_theme()
 	_update_music()
 	if not _load():
 		_setup_game("livre", settings.layout, 0, {}, randi())
 		has_game = false
+	await _apply_theme(false)
 	_layout()
 	_show_home()
 
@@ -131,7 +132,7 @@ func _update_music() -> void:
 
 
 func _ctype() -> String:
-	return challenge.get("type", "") if mode == "diario" else ""
+	return challenge.get("type", "") if mode == "diario" or mode == "evento" else ""
 
 
 func _golden_mode() -> bool:
@@ -199,6 +200,7 @@ func _start(new_mode: String, new_layout: String, new_level := 0, ch := {}, game
 	_setup_game(new_mode, new_layout, new_level, ch, game_seed, difficulty)
 	has_game = true
 	_update_music()
+	await _apply_theme(false)
 	_perf_time = 0.0
 	_perf_frames = 0
 	stats.played += 1
@@ -334,6 +336,19 @@ func _win() -> void:
 			if level < Stats.LEVEL_COUNT:
 				actions.append([I18n.t("next_level"), _start_level.bind(level + 1)])
 			actions.append([I18n.t("levels"), _show_levels])
+		"evento":
+			var ed: String = challenge["edition"]
+			var ek: int = int(challenge["k"])
+			stats.record_event(ed, ek, stars)
+			title = I18n.t("event_stage_done_fmt", [ek + 1])
+			var ev := Events.active()
+			if stats.event_count(ed) >= Events.STAGES and not shop.owns(challenge.get("reward", "event_natal")):
+				shop.owned[challenge.get("reward", "event_natal")] = true
+				shop.save_file()
+				_toast(I18n.t("event_reward_got"))
+			if ek + 1 < Events.STAGES and not ev.is_empty() and ev["edition"] == ed:
+				actions.append([I18n.t("event_next_fmt", [ek + 2]), _start_event.bind(ek + 1)])
+			actions.append([I18n.t("event_title"), _show_event])
 		"diario":
 			var date: String = challenge["date"]
 			stats.record_daily(date, challenge["k"], stars)
@@ -367,6 +382,8 @@ func _win() -> void:
 			subtitle = I18n.t("win_sub_level_fmt", [level])
 		"diario":
 			subtitle = "%s · %s" % [I18n.t("ch_" + _ctype_key()), Layouts.display_name(layout_id)]
+		"evento":
+			subtitle = "%s · %s" % [I18n.t("event_title"), Layouts.display_name(layout_id)]
 	if aids == 0:
 		subtitle += " " + I18n.t("win_sub_noaid")
 	var unlocked := _announce_unlocks(stars_before, stats.total_stars())
@@ -450,6 +467,8 @@ func _restart() -> void:
 			_start_level(level)
 		"diario":
 			_start_challenge(challenge["date"], challenge["k"])
+		"evento":
+			_start_event(int(challenge["k"]))
 		_:
 			_start("livre", layout_id)
 
@@ -632,6 +651,9 @@ func _refresh() -> void:
 		"zen":
 			_cap_level.text = I18n.t("hud_mode")
 			_lbl_level.text = I18n.t("zen")
+		"evento":
+			_cap_level.text = I18n.t("hud_event")
+			_lbl_level.text = "%d/%d" % [int(challenge.get("k", 0)) + 1, Events.STAGES]
 		_:
 			_cap_level.text = I18n.t("hud_mode")
 			_lbl_level.text = I18n.t("hud_free")
@@ -1083,6 +1105,27 @@ func _show_home() -> void:
 	var mid_space := Control.new()
 	mid_space.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_child(mid_space)
+
+	# Evento de temporada (só durante as datas).
+	var ev := Events.active()
+	if not ev.is_empty():
+		var eb := _button(I18n.t("event_home_fmt", [stats.event_count(ev["edition"]), Events.STAGES]), _show_event, body, 62)
+		eb.clip_text = true
+		eb.icon = FestivalUI.icon("star")
+		eb.add_theme_constant_override("icon_max_width", 24)
+		eb.add_theme_color_override("icon_normal_color", FestivalUI.GOLD)
+		eb.add_theme_color_override("font_color", Color(1, 0.95, 0.9))
+		for st in ["normal", "hover", "pressed"]:
+			var sb := StyleBoxFlat.new()
+			sb.bg_color = Color(0.55, 0.08, 0.12, 0.85) if st != "hover" else Color(0.65, 0.1, 0.14, 0.9)
+			sb.border_color = Color(0.35, 0.85, 0.55, 0.9)
+			sb.set_border_width_all(2)
+			sb.set_corner_radius_all(22)
+			sb.shadow_color = Color(1.0, 0.3, 0.2, 0.3)
+			sb.shadow_size = 10
+			sb.content_margin_left = 16
+			sb.content_margin_right = 16
+			eb.add_theme_stylebox_override(st, sb)
 
 	# Cartão de vidro com os 3 desafios de hoje.
 	var card := _glass_panel(24)
@@ -1649,18 +1692,23 @@ func _show_rewards() -> void:
 		_premium_buttons(list, "theme_imperial", "imperial", "imperial", "rewards")
 		_premium_buttons(list, "theme_sakura", "sakura", "sakura", "rewards")
 		_premium_buttons(list, "lantern_pass", "lanterna", "", "rewards")
+	if shop.owns("event_natal"):
+		_label(I18n.t("event_rewards_title"), list, ACCENT, 20)
+		_premium_buttons(list, "event_natal", "neve", "natal", "rewards")
 	_button(I18n.t("back"), _show_home, body, 60)
 
 
 func _equip(key: String, id: String, back := "rewards") -> void:
 	settings.set(key, id)
 	settings.save_file()
-	await view.apply_theme(settings.tile_set, settings.table, settings.show_numbers)
+	await _apply_theme()
 	if key == "table":
 		_apply_hud_theme()
 		_update_music()
 	if back == "shop":
 		_show_shop()
+	elif back == "event":
+		_show_event()
 	else:
 		_show_rewards()
 
@@ -1727,14 +1775,14 @@ func _cycle_lang() -> void:
 func _cycle_tile_set() -> void:
 	settings.tile_set = Themes.next_unlocked(Themes.TILE_SET_IDS, Themes.TILE_SETS, settings.tile_set, stats.total_stars(), shop)
 	settings.save_file()
-	await view.apply_theme(settings.tile_set, settings.table, settings.show_numbers)
+	await _apply_theme()
 	_show_settings()
 
 
 func _cycle_table() -> void:
 	settings.table = Themes.next_unlocked(Themes.TABLE_IDS, Themes.TABLES, settings.table, stats.total_stars(), shop)
 	settings.save_file()
-	await view.apply_theme(settings.tile_set, settings.table, settings.show_numbers)
+	await _apply_theme()
 	_apply_hud_theme()
 	_update_music()
 	_show_settings()
@@ -1756,7 +1804,7 @@ func _toggle(key: String) -> void:
 	settings.save_file()
 	match key:
 		"show_numbers":
-			await view.apply_theme(settings.tile_set, settings.table, settings.show_numbers)
+			await _apply_theme()
 		"dim_blocked":
 			view.dim_blocked = settings.dim_blocked
 			view.refresh()
@@ -1818,7 +1866,7 @@ func _do_import() -> void:
 	view.dim_blocked = settings.dim_blocked
 	view.large_tiles = settings.large_tiles
 	sfx.sound_on = settings.sound
-	await view.apply_theme(settings.tile_set, settings.table, settings.show_numbers)
+	await _apply_theme()
 	_apply_hud_theme()
 	_update_music()
 	_refresh()
@@ -2281,3 +2329,65 @@ func _copy_errors() -> void:
 func _clear_errors() -> void:
 	ErrorLog.clear()
 	_show_errors()
+
+
+# ---------- Eventos de temporada ----------
+
+var _shown_theme := ""
+
+
+## Aplica peças e cenário; nas fases de evento, usa o cenário do evento.
+func _apply_theme(force := true) -> void:
+	var table := settings.table
+	if mode == "evento" and challenge.has("table"):
+		table = challenge["table"]
+	var key := "%s|%s|%s" % [settings.tile_set, table, settings.show_numbers]
+	if key == _shown_theme and not force:
+		return
+	_shown_theme = key
+	await view.apply_theme(settings.tile_set, table, settings.show_numbers)
+
+
+func _start_event(k: int) -> void:
+	var ev := Events.active()
+	if ev.is_empty():
+		_show_home()
+		return
+	var st := Events.stage(ev, k)
+	_start("evento", st["layout"], 0, {"edition": ev["edition"], "k": k, "type": st["type"],
+		"table": ev["table"], "reward": ev["reward"]}, st["seed"], st["difficulty"])
+
+
+func _show_event() -> void:
+	var ev := Events.active()
+	if ev.is_empty():
+		_show_home()
+		return
+	var ed: String = ev["edition"]
+	var body := _open_panel(I18n.t("event_title"))
+	_label(I18n.t("event_sub_fmt", [stats.event_count(ed), Events.STAGES, Events.days_left(ev)]), body, ACCENT, 19)
+	_label(I18n.t("event_reward_text"), body, QUIET, 15)
+	var list := _scroll_body(body, 0.5)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	list.add_child(grid)
+	for k in Events.STAGES:
+		var st := Events.stage(ev, k)
+		var open := k == 0 or stats.event_done(ed, k - 1)
+		var stars: int = int(stats.event_stars.get("%s#%d" % [ed, k], 0))
+		var line2 := "★".repeat(stars) + "☆".repeat(3 - stars) if open else "—"
+		if st["type"] == "dourado" and open:
+			line2 += "  " + I18n.t("ch_golden")
+		var b := _button("%d · %s\n%s" % [k + 1, Layouts.display_name(st["layout"]), line2], _start_event.bind(k), grid, 84)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_font_size_override("font_size", _fs(17))
+		b.disabled = not open
+		if not open:
+			b.icon = FestivalUI.icon("lock")
+			b.add_theme_constant_override("icon_max_width", 18)
+	if shop.owns(ev["reward"]):
+		_label(I18n.t("event_reward_got"), list, GOOD, 18)
+		_premium_buttons(list, ev["reward"], ev["tile_set"], ev["table"], "event")
+	_button(I18n.t("back"), _show_home, body, 60)

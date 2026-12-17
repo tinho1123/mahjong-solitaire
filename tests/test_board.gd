@@ -23,7 +23,12 @@ func _init() -> void:
 	var count := 300 if args.is_empty() else int(args[0])
 	# Todos os layouts: 144 posições únicas, sem sobreposição na mesma
 	# camada, peças de cima apoiadas, e gerador sempre solucionável.
-	for id in Layouts.all_ids():
+	var all_layouts: Array = Layouts.all_ids().duplicate()
+	for ev in Events.LIST:
+		for lid in ev["layouts"]:
+			check(not Layouts.all_ids().has(lid), "%s (evento) fora do jogo livre" % lid)
+			all_layouts.append(lid)
+	for id in all_layouts:
 		var slots := Layouts.get_slots(id)
 		check(slots.size() == 144, "%s deve ter 144 posições, tem %d" % [id, slots.size()])
 		for i in slots.size():
@@ -225,6 +230,22 @@ func _init() -> void:
 	ErrorLog.write("teste")
 	check(ErrorLog.count() == 1 and ErrorLog.report().contains("teste"), "registro de erros grava e relata")
 	ErrorLog.clear()
+
+	# Eventos: datas, edição na virada do ano, fases e recompensa.
+	check(Events.active({"year": 2026, "month": 12, "day": 14}).is_empty(), "natal ainda não começou em 14/12")
+	var ev1 := Events.active({"year": 2026, "month": 12, "day": 24})
+	check(ev1.get("edition", "") == "natal-2026", "natal ativo em 24/12")
+	var ev2 := Events.active({"year": 2027, "month": 1, "day": 3})
+	check(ev2.get("edition", "") == "natal-2026", "natal de janeiro é a edição do ano anterior")
+	check(Events.days_left(ev2, {"year": 2027, "month": 1, "day": 3}) == 4, "faltam 4 dias em 3/1")
+	check(Events.days_left(ev1, {"year": 2026, "month": 12, "day": 24}) == 14, "faltam 14 dias em 24/12")
+	check(Events.active({"year": 2027, "month": 1, "day": 7}).is_empty(), "natal some em 7/1")
+	check(Events.stage(ev1, 0)["seed"] == Events.stage(ev1, 0)["seed"] and Events.stage(ev1, 2)["type"] == "dourado", "fases fixas por edição")
+	var se := Stats.new()
+	for k in Events.STAGES:
+		se.record_event("natal-2026", k, 2)
+	check(se.event_count("natal-2026") == Events.STAGES and se.total_stars() == 20, "fases do evento contam estrelas")
+	check(Themes.TABLES["natal"]["product"] == "event_natal", "cenário de Natal é recompensa do evento")
 
 	# Textos: as 3 línguas têm as mesmas chaves.
 	for l in I18n.LANGS:

@@ -22,6 +22,7 @@ var achievements := {}       # id -> true
 var max_combo := 0
 var layouts_won := {}        # layout -> true
 var bonus_stars := 0         # estrelas extras (dobradas com anúncio)
+var event_stars := {}        # "natal-2026#k" -> estrelas da fase do evento
 var last_import_extra := {}  # dados da loja vindos do último backup importado
 
 
@@ -53,7 +54,7 @@ func to_dict() -> Dictionary:
 	return {
 		"played": played, "won": won, "best_time": best_time, "daily_done": daily_done,
 		"best_streak": best_streak, "level_stars": level_stars, "achievements": achievements,
-		"max_combo": max_combo, "layouts_won": layouts_won, "bonus_stars": bonus_stars,
+		"max_combo": max_combo, "layouts_won": layouts_won, "bonus_stars": bonus_stars, "event_stars": event_stars,
 	}
 
 
@@ -71,6 +72,7 @@ func _from_dict(d: Dictionary) -> void:
 	max_combo = int(d.get("max_combo", 0))
 	layouts_won = d.get("layouts_won", {})
 	bonus_stars = int(d.get("bonus_stars", 0))
+	event_stars = d.get("event_stars", {})
 
 
 # ---------- Datas ----------
@@ -200,9 +202,29 @@ func level_star_total() -> int:
 ## Estrelas para recompensas: níveis + desafios diários.
 func total_stars() -> int:
 	var t := level_star_total() + bonus_stars
+	for k in event_stars:
+		t += int(event_stars[k])
 	for k in daily_done:
 		t += int(daily_done[k])
 	return t
+
+
+## Guarda o melhor resultado da fase do evento.
+func record_event(edition: String, k: int, stars: int) -> void:
+	var key := "%s#%d" % [edition, k]
+	event_stars[key] = max(int(event_stars.get(key, 0)), stars)
+
+
+func event_done(edition: String, k: int) -> bool:
+	return event_stars.has("%s#%d" % [edition, k])
+
+
+func event_count(edition: String) -> int:
+	var n := 0
+	for k in Events.STAGES:
+		if event_done(edition, k):
+			n += 1
+	return n
 
 
 static func level_seed(level: int) -> int:

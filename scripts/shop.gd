@@ -117,9 +117,10 @@ func import_backup(d: Dictionary) -> void:
 		return
 	hints = max(hints, int(d.get("hints", 0)))
 	shuffles = max(shuffles, int(d.get("shuffles", 0)))
-	if mode() != "live":
-		for k in d.get("owned", {}):
+	for k in d.get("owned", {}):
+		if mode() != "live" or str(k).begins_with("event_"):
 			owned[k] = true
+	if mode() != "live":
 		pass_until = max(pass_until, int(d.get("pass_until", 0)))
 	if str(d.get("install_day", "")) != "":
 		install_day = str(d["install_day"])

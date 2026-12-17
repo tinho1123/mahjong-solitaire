@@ -18,7 +18,7 @@ const NAMES := {
 }
 
 
-## Todos os ids: os 9 em código + os do assets/layouts.json.
+## Todos os ids: os 9 em código + os do assets/layouts.json (sem os de evento).
 static var IDS: Array = []
 static var _extra := {}
 
@@ -35,7 +35,8 @@ static func _ensure_loaded() -> void:
 		return
 	for id in data:
 		_extra[id] = data[id]
-		IDS.append(id)
+		if not data[id].has("event"):
+			IDS.append(id)
 
 
 static func all_ids() -> Array:

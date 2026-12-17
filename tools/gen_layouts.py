@@ -131,6 +131,46 @@ def triangulo():
     return s
 
 
+# ---------- Evento de Natal ----------
+
+def arvore():
+    s=[]
+    centered(s,0,[2,4,6,4,8,10,6,10,12,14,8,12,14,2,2],0,center=8)  # 114
+    centered(s,4,[2,4,0,2,6,8,0,4,4],1,center=8)
+    return s
+
+def estrela():
+    s=[]
+    centered(s,0,[2,2,4,4,16,14,10,8,10,10,8,4],0,center=8)         # 92
+    centered(s,4,[12,10,6,4,4,4],1,center=8)                        # 40
+    centered(s,5,[4,2,2],2,center=8)                                # 8
+    centered(s,6,[2,2],3,center=8)                                  # 4
+    return s
+
+def sino():
+    s=[]
+    centered(s,0,[2,4,6,6,6,8,8,10,12,14,2],0,center=8)            # 78
+    centered(s,1,[2,4,4,4,6,6,8,10],1,center=8)                     # 44
+    centered(s,3,[2,2,4,4,4],2,center=8)                            # 16
+    centered(s,4,[2,2,2],3,center=8)                                # 6
+    return s
+
+def boneco():
+    s=[]
+    centered(s,0,[4,6,6,4,6,8,8,6,10,12,12,10],0,center=8)          # 92
+    centered(s,1,[4,4,0,0,4,6,4,0,8,8,8],1,center=8)                 # 46
+    centered(s,9,[2,4],2,center=8)                                  # 6
+    return s
+
+def presente():
+    s=[]
+    centered(s,0,[4,8,4],0,center=8)        # 16
+    rect(s,2,13,3,9,0)                      # 84
+    rect(s,3,12,4,7,1)                      # 40
+    rect(s,7,8,4,5,2)                       # 4
+    return s
+
+
 LAYOUTS = {
     "muralha": ({"pt": "Muralha", "en": "Great Wall", "es": "Muralla"}, muralha),
     "arena": ({"pt": "Arena", "en": "Arena", "es": "Arena"}, arena),
@@ -143,6 +183,15 @@ LAYOUTS = {
     "zigue": ({"pt": "Zigue-zague", "en": "Zigzag", "es": "Zigzag"}, zigue_zague),
     "plataforma": ({"pt": "Plataforma", "en": "Platform", "es": "Plataforma"}, plataforma),
     "triangulo": ({"pt": "Triângulo", "en": "Triangle", "es": "Triángulo"}, triangulo),
+}
+
+## Tabuleiros de evento: ficam fora do jogo livre e dos níveis.
+EVENT_LAYOUTS = {
+    "arvore": ("natal", {"pt": "Árvore", "en": "Tree", "es": "Árbol"}, arvore),
+    "estrela": ("natal", {"pt": "Estrela", "en": "Star", "es": "Estrella"}, estrela),
+    "sino": ("natal", {"pt": "Sino", "en": "Bell", "es": "Campana"}, sino),
+    "boneco": ("natal", {"pt": "Boneco de Neve", "en": "Snowman", "es": "Muñeco de Nieve"}, boneco),
+    "presente": ("natal", {"pt": "Presente", "en": "Gift", "es": "Regalo"}, presente),
 }
 
 
@@ -179,6 +228,15 @@ def main():
         else:
             print(f"{lid}: ok")
         out[lid] = {"name": names, "slots": [list(p) for p in slots]}
+    for lid, (event, names, fn) in EVENT_LAYOUTS.items():
+        slots = fn()
+        errs = validate(lid, slots)
+        if errs:
+            ok = False
+            print(f"{lid}: {errs[:4]}")
+        else:
+            print(f"{lid} ({event}): ok")
+        out[lid] = {"name": names, "event": event, "slots": [list(p) for p in slots]}
     if not ok:
         sys.exit(1)
     path = os.path.join(os.path.dirname(__file__), "..", "assets", "layouts.json")

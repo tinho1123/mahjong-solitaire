@@ -136,6 +136,21 @@ func _init() -> void:
 	await _frames(40)
 	_shot("21_zen")
 	await _panel("_show_errors", "22_relatorio_erros")
+
+	# Evento de Natal (se estiver nas datas).
+	if not Events.active().is_empty():
+		scene._show_home()
+		await _frames(20)
+		_shot("23_home_evento")
+		await _panel("_show_event", "24_evento")
+		for k in 5:
+			scene.stats.record_event(Events.active()["edition"], k, 3)
+		scene._start_event(5)
+		await _frames(90)
+		_shot("25_evento_fase")
+		scene._start_event(3)
+		await _frames(90)
+		_shot("26_evento_boneco")
 	quit()
 
 

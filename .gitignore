@@ -31,3 +31,4 @@ android/.build_version
 android-plugin/build/
 android-plugin/.gradle/
 addons/jade_notify/bin/*.aar
+__pycache__/

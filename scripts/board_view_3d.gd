@@ -405,6 +405,19 @@ func _set_scene_fx(kind: String) -> void:
 			p.angular_velocity_min = -90.0
 			p.angular_velocity_max = 90.0
 			p.color_ramp = _fade_ramp(Color(1.0, 0.72, 0.82))
+		"snow":
+			p.amount = int(70 * k)
+			p.lifetime = 12.0
+			p.mesh = _glow_mesh(Vector2(0.14, 0.14), true)
+			p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+			p.emission_box_extents = Vector3(span.x * 1.2, 0.5, span.z * 1.2)
+			p.position = Vector3(0, 8.0, 0)
+			p.gravity = Vector3(0.05, -0.45, 0)
+			p.direction = Vector3(0.2, -1, 0)
+			p.spread = 25.0
+			p.initial_velocity_min = 0.1
+			p.initial_velocity_max = 0.3
+			p.color_ramp = _fade_ramp(Color(0.95, 0.97, 1.0))
 		"lanterns":
 			p.amount = int(16 * k)
 			p.lifetime = 16.0
