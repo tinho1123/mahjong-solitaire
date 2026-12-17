@@ -153,12 +153,16 @@ jobs:
           ls /tmp/shots | wc -l
           grep -E "SCRIPT ERROR|Failed loading" ../../shots.log || true
 
-      - uses: actions/upload-artifact@v4
+      - name: Publicar capturas (release ci-capturas)
         if: env.lean == 'yes'
-        with:
-          name: capturas
-          path: /tmp/shots/*.png
-          retention-days: 14
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd /tmp/shots && zip -q -r "$GITHUB_WORKSPACE/capturas.zip" . && cd -
+          gh release view ci-capturas -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 || \
+            gh release create ci-capturas -R "$GITHUB_REPOSITORY" --prerelease --title "Capturas do CI" \
+              --notes "Capturas de tela do último build, feitas com o motor enxuto."
+          gh release upload ci-capturas capturas.zip -R "$GITHUB_REPOSITORY" --clobber
 
       - name: Exportar APK
         env:
