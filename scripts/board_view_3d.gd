@@ -316,7 +316,7 @@ func _render_atlas() -> void:
 		viewports.append(vp)
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
-	var atlas := Image.create(FACE_TEX.x * ATLAS_COLS, FACE_TEX.y * ATLAS_ROWS, false, Image.FORMAT_RGBA8)
+	var atlas := Image.create_empty(FACE_TEX.x * ATLAS_COLS, FACE_TEX.y * ATLAS_ROWS, false, Image.FORMAT_RGBA8)
 	atlas.fill(_face_bg)
 	for k in viewports.size():
 		var img := viewports[k].get_texture().get_image()

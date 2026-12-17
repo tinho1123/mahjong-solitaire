@@ -48,7 +48,7 @@ func _save(img: Image, name: String, size: int) -> void:
 
 
 func _radial(size: Vector2i, inner: Color, outer: Color) -> Image:
-	var img := Image.create(size.x, size.y, false, Image.FORMAT_RGBA8)
+	var img := Image.create_empty(size.x, size.y, false, Image.FORMAT_RGBA8)
 	var c := Vector2(size) / 2.0
 	var r := c.length()
 	for y in size.y:

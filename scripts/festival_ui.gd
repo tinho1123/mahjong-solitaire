@@ -84,7 +84,7 @@ static func pill_texture(top: Color, mid: Color, bottom: Color, lip: Color, glow
 	var pad := 22
 	var lip_h := 6
 	var w := h * 3
-	var img := Image.create(w + pad * 2, h + lip_h + pad * 2, false, Image.FORMAT_RGBA8)
+	var img := Image.create_empty(w + pad * 2, h + lip_h + pad * 2, false, Image.FORMAT_RGBA8)
 	var r := h / 2.0
 	for y in img.get_height():
 		for x in img.get_width():
@@ -183,7 +183,7 @@ static func rainbow_ring(size := 256) -> ImageTexture:
 	var g := Gradient.new()
 	g.offsets = PackedFloat32Array([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
 	g.colors = PackedColorArray([GOLD, ORANGE, Color(1.0, 0.31, 0.545), Color(0.557, 0.267, 1.0), TEAL, GOLD])
-	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	var img := Image.create_empty(size, size, false, Image.FORMAT_RGBA8)
 	var c := size / 2.0
 	var outer := c * 0.86
 	var inner := c * 0.72
