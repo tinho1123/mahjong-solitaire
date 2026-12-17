@@ -231,6 +231,12 @@ func _init() -> void:
 	check(ErrorLog.count() == 1 and ErrorLog.report().contains("teste"), "registro de erros grava e relata")
 	ErrorLog.clear()
 
+	# Tabuleiro da partida guiada: pequeno, fora da lista e sempre com solução.
+	var tb := Board.new()
+	tb.setup(Layouts.get_slots("tutorial"))
+	check(tb.size() == 24 and not Layouts.all_ids().has("tutorial"), "tabuleiro do guia: 24 peças, fora do jogo livre")
+	check(tb.new_game(4242) and replay_solution(tb), "tabuleiro do guia tem solução")
+
 	# Eventos: datas, edição na virada do ano, fases e recompensa.
 	check(Events.active({"year": 2026, "month": 12, "day": 14}).is_empty(), "natal ainda não começou em 14/12")
 	var ev1 := Events.active({"year": 2026, "month": 12, "day": 24})

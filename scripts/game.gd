@@ -99,7 +99,9 @@ func _ready() -> void:
 	view.pair_removed.connect(_on_pair_removed)
 	view.selection_changed.connect(func():
 		sfx.play("select")
-		_buzz(12))
+		_buzz(12)
+		if mode == "guia":
+			_guide_event("select"))
 	view.blocked_tap.connect(func():
 		sfx.play("invalid")
 		_buzz(50))
@@ -191,6 +193,11 @@ func _setup_game(new_mode: String, new_layout: String, new_level: int, ch: Dicti
 
 func _start(new_mode: String, new_layout: String, new_level := 0, ch := {}, game_seed := -1,
 		difficulty := -1.0) -> void:
+	if not settings.tutorial_done and new_mode != "guia":
+		_start_guided()
+		return
+	if new_mode != "guia" and _coach != null:
+		_coach.hide_coach()
 	if game_seed < 0:
 		game_seed = randi()
 	if difficulty >= 0.0:
@@ -213,8 +220,8 @@ func _start(new_mode: String, new_layout: String, new_level := 0, ch := {}, game
 	view.play_entry()
 	sfx.play("shuffle")
 	_save()
-	if not settings.tutorial_done:
-		_show_tutorial()
+	if mode == "guia":
+		_guide_begin()
 
 
 func _start_challenge(date: String, k: int) -> void:
@@ -281,6 +288,8 @@ func _measure_performance(delta: float) -> void:
 func _on_pair_removed(a: int, b: int) -> void:
 	sfx.play("match")
 	_buzz(30)
+	if mode == "guia":
+		_guide_event("pair")
 	if seconds - last_pair_time <= COMBO_WINDOW:
 		combo += 1
 	else:
@@ -310,7 +319,7 @@ func _on_pair_removed(a: int, b: int) -> void:
 
 
 func _stars() -> int:
-	if mode == "zen":
+	if mode == "zen" or mode == "guia":
 		return 3
 	var aids := _aids()
 	return 3 if aids == 0 else 2 if aids <= 3 else 1
@@ -318,6 +327,9 @@ func _stars() -> int:
 
 func _win() -> void:
 	finished = true
+	if mode == "guia":
+		_guide_finish()
+		return
 	var stars_before := stats.total_stars()
 	var bonus := 0
 	if settings.timer or _time_limit() > 0.0:
@@ -480,6 +492,12 @@ func _on_hint() -> void:
 	if p.is_empty():
 		_stuck()
 		return
+	if mode == "guia":
+		hints_used += 1
+		sfx.play("select")
+		view.show_hint(p)
+		_guide_event("hint")
+		return
 	if _limited():
 		if free_hints_left > 0:
 			free_hints_left -= 1
@@ -543,7 +561,7 @@ func _do_shuffle(from_wallet: bool, free := false) -> void:
 # ---------- Persistência ----------
 
 func _save() -> void:
-	if finished or not has_game:
+	if finished or not has_game or mode == "guia":
 		return
 	var data := {
 		"mode": mode, "layout": layout_id, "level": level, "challenge": challenge,
@@ -651,6 +669,9 @@ func _refresh() -> void:
 		"zen":
 			_cap_level.text = I18n.t("hud_mode")
 			_lbl_level.text = I18n.t("zen")
+		"guia":
+			_cap_level.text = I18n.t("hud_mode")
+			_lbl_level.text = I18n.t("guide_short")
 		"evento":
 			_cap_level.text = I18n.t("hud_event")
 			_lbl_level.text = "%d/%d" % [int(challenge.get("k", 0)) + 1, Events.STAGES]
@@ -1760,7 +1781,7 @@ func _show_settings() -> void:
 		_button(I18n.t("shop_restore"), _restore_purchases, list, h)
 	_button(I18n.t("privacy"), _open_privacy, list, h)
 	_button(I18n.t("error_report_fmt", [ErrorLog.count()]), _show_errors, list, h)
-	_button(I18n.t("how_to_play"), _show_tutorial, list, h)
+	_button(I18n.t("how_to_play"), _start_guided, list, h)
 	_button(I18n.t("back"), _show_home, body, 60)
 
 
@@ -2391,3 +2412,117 @@ func _show_event() -> void:
 		_label(I18n.t("event_reward_got"), list, GOOD, 18)
 		_premium_buttons(list, ev["reward"], ev["tile_set"], ev["table"], "event")
 	_button(I18n.t("back"), _show_home, body, 60)
+
+
+# ---------- Primeira partida guiada ----------
+
+var _coach: Coach
+var _guide_step := 0
+var _guide_target := -1   # peça destacada (-1: nenhuma; -2: botão de dica)
+
+
+func _start_guided() -> void:
+	if _coach == null:
+		_coach = Coach.new()
+		_coach.target_provider = _guide_target_pos
+		_coach.next_pressed.connect(_guide_next)
+		_coach.skip_pressed.connect(_guide_skip)
+		_root.add_child(_coach)
+	_start("guia", "tutorial", 0, {}, 4242)
+
+
+func _guide_begin() -> void:
+	_guide_step = 1
+	_guide_pick_first()
+
+
+func _guide_tile_pos(i: int) -> Vector2:
+	var cam := get_viewport().get_camera_3d()
+	return cam.unproject_position(view.global_transform * (view._slot_pos(i) + Vector3(0, BoardView3D.TILE_H, 0)))
+
+
+func _guide_target_pos() -> Variant:
+	if _guide_target == -2:
+		return _btn_hint.get_global_rect().get_center()
+	if _guide_target >= 0 and board.present[_guide_target] == 1:
+		return _guide_tile_pos(_guide_target)
+	return null
+
+
+func _guide_say(key: String, next_key := "") -> void:
+	_coach.show_step(I18n.t(key), I18n.t("guide_skip"), I18n.t(next_key) if next_key != "" else "")
+
+
+func _guide_pick_first() -> void:
+	var p := board.hint()
+	_guide_target = p[0] if not p.is_empty() else -1
+	_guide_say("guide_1")
+
+
+func _guide_event(what: String) -> void:
+	if mode != "guia" or _coach == null or finished:
+		return
+	match _guide_step:
+		1:
+			if what == "select" and view.selected != -1:
+				var sel := view.selected
+				var match_i := -1
+				for j in board.size():
+					if board.present[j] == 1 and board.can_pair(sel, j):
+						match_i = j
+						break
+				if match_i == -1:
+					_guide_say("guide_no_pair")
+					return
+				_guide_step = 2
+				_guide_target = match_i
+				_guide_say("guide_2")
+		2:
+			if what == "pair":
+				_guide_step = 3
+				_guide_target = _guide_blocked_tile()
+				_guide_say("guide_3", "guide_ok")
+			elif what == "select" and view.selected == -1:
+				_guide_step = 1
+				_guide_pick_first()
+		4:
+			if what == "hint":
+				_guide_step = 5
+				_guide_target = -1
+				_guide_say("guide_5", "guide_go")
+
+
+func _guide_blocked_tile() -> int:
+	for i in board.size():
+		if board.present[i] == 1 and not board.is_free(i) and board.slots[i].z == 0:
+			return i
+	return -1
+
+
+func _guide_next() -> void:
+	match _guide_step:
+		3:
+			_guide_step = 4
+			_guide_target = -2
+			_guide_say("guide_4")
+		5:
+			_guide_step = 6
+			_guide_target = -1
+			_coach.hide_coach()
+
+
+func _guide_skip() -> void:
+	_coach.hide_coach()
+	settings.tutorial_done = true
+	settings.save_file()
+	has_game = false
+	_start_level(stats.highest_unlocked_level())
+
+
+func _guide_finish() -> void:
+	_coach.hide_coach()
+	settings.tutorial_done = true
+	settings.save_file()
+	has_game = false
+	_show_victory(3, I18n.t("guide_done_sub"), [[I18n.t("play_level_fmt", [stats.highest_unlocked_level()]), _start_level.bind(stats.highest_unlocked_level())]],
+		I18n.t("guide_done"), I18n.t("guide_done_hint"))

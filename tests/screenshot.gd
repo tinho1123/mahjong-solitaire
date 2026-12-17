@@ -25,11 +25,36 @@ func _init() -> void:
 	await _frames(15)
 	_shot("01_menu")
 
+	# Primeira partida guiada (o primeiro "jogar" sempre abre o guia).
 	scene._start("livre", "tartaruga")
-	await _frames(12)
-	_shot("02_entrada_tutorial")
-	scene._close_panel()
-	scene.settings.tutorial_done = true
+	await _frames(45)
+	_shot("02_guia_1")
+	var gv: BoardView3D = scene.view
+	gv.tap(scene._guide_target)
+	await _frames(10)
+	_shot("02_guia_2")
+	gv.tap(scene._guide_target)
+	await _frames(20)
+	_shot("02_guia_3")
+	scene._guide_next()
+	await _frames(10)
+	_shot("02_guia_4")
+	scene._on_hint()
+	await _frames(10)
+	_shot("02_guia_5")
+	scene._guide_next()
+	var gb: Board = scene.board
+	for guard in 30:
+		var hp := gb.hint()
+		if hp.is_empty():
+			break
+		gv.selected = -1
+		gv.tap(hp[0])
+		gv.tap(hp[1])
+		await _frames(2)
+	await _frames(40)
+	_shot("02_guia_fim")
+	scene._start("livre", "tartaruga")
 	await _frames(40)
 
 	var b: Board = scene.board

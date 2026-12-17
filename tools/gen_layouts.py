@@ -185,6 +185,13 @@ LAYOUTS = {
     "triangulo": ({"pt": "Triângulo", "en": "Triangle", "es": "Triángulo"}, triangulo),
 }
 
+def tutorial():
+    s = []
+    rect(s, 0, 5, 0, 2, 0)
+    rect(s, 2, 3, 0, 2, 1)
+    return s
+
+
 ## Tabuleiros de evento: ficam fora do jogo livre e dos níveis.
 EVENT_LAYOUTS = {
     "arvore": ("natal", {"pt": "Árvore", "en": "Tree", "es": "Árbol"}, arvore),
@@ -192,13 +199,14 @@ EVENT_LAYOUTS = {
     "sino": ("natal", {"pt": "Sino", "en": "Bell", "es": "Campana"}, sino),
     "boneco": ("natal", {"pt": "Boneco de Neve", "en": "Snowman", "es": "Muñeco de Nieve"}, boneco),
     "presente": ("natal", {"pt": "Presente", "en": "Gift", "es": "Regalo"}, presente),
+    "tutorial": ("guia", {"pt": "Primeira partida", "en": "First game", "es": "Primera partida"}, tutorial),
 }
 
 
-def validate(name, slots):
+def validate(name, slots, expected=144):
     errors = []
-    if len(slots) != 144:
-        errors.append(f"{len(slots)} posições (precisa 144)")
+    if len(slots) != expected:
+        errors.append(f"{len(slots)} posições (precisa {expected})")
     if len(set(slots)) != len(slots):
         errors.append("posições repetidas")
     for i, a in enumerate(slots):
@@ -230,7 +238,7 @@ def main():
         out[lid] = {"name": names, "slots": [list(p) for p in slots]}
     for lid, (event, names, fn) in EVENT_LAYOUTS.items():
         slots = fn()
-        errs = validate(lid, slots)
+        errs = validate(lid, slots, 24 if event == "guia" else 144)
         if errs:
             ok = False
             print(f"{lid}: {errs[:4]}")
