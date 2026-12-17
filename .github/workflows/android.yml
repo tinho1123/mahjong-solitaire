@@ -110,6 +110,37 @@ jobs:
             echo "::warning::Secrets da chave não configurados; assinando com a chave de teste."
           fi
 
+      - name: Motor enxuto (se publicado e aprovado no teste de fumaça)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          E="$RUNNER_TEMP/engine"
+          if ! gh release download engine-4.5.1-custom -R "$GITHUB_REPOSITORY" -D "$E" 2>/dev/null; then
+            echo "Sem motor enxuto publicado; usando os templates oficiais."
+            exit 0
+          fi
+          chmod +x "$E/linux_template_release.x86_64"
+          python3 - "$E" <<'PY'
+          import sys, re
+          e = sys.argv[1]
+          p = "export_presets.cfg"
+          s = open(p).read()
+          head, sep, tail = s.partition("[preset.2.options]")
+          tail = tail.replace('custom_template/release=""', 'custom_template/release="%s/linux_template_release.x86_64"' % e, 1)
+          open(p, "w").write(head + sep + tail)
+          PY
+          mkdir -p build/smoke
+          ~/godot/godot --headless --path . --export-release "Linux" build/smoke/jade.x86_64 > smoke_export.log 2>&1 || true
+          timeout 180 build/smoke/jade.x86_64 --headless --quit-after 900 > smoke.log 2>&1 || true
+          tail -40 smoke.log
+          if [ ! -s build/smoke/jade.pck ] || grep -E "SCRIPT ERROR|Parse Error|Cannot get class|Failed loading resource|Failed to load|Can't load|Cannot open file" smoke.log; then
+            echo "::warning::Motor enxuto reprovado no teste de fumaça; usando os templates oficiais."
+            exit 0
+          fi
+          sed -i "s|^gradle_build/use_gradle_build=true|gradle_build/use_gradle_build=true\ngradle_build/android_source_template=\"$E/android_source.zip\"|" export_presets.cfg
+          grep -n "android_source_template" export_presets.cfg
+          echo "Motor enxuto aprovado."
+
       - name: Exportar APK
         env:
           GODOT_ANDROID_KEYSTORE_RELEASE_PATH: ${{ steps.keystore.outputs.path }}
