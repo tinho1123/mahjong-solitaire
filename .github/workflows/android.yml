@@ -140,6 +140,25 @@ jobs:
           sed -i "s|^gradle_build/use_gradle_build=true|gradle_build/use_gradle_build=true\ngradle_build/android_source_template=\"$E/android_source.zip\"|" export_presets.cfg
           grep -n "android_source_template" export_presets.cfg
           echo "Motor enxuto aprovado."
+          echo "lean=yes" >> "$GITHUB_ENV"
+
+      - name: Capturas de tela com o motor enxuto
+        if: env.lean == 'yes'
+        run: |
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri > /dev/null
+          mkdir -p /tmp/shots
+          cd build/smoke
+          timeout 600 xvfb-run -a -s "-screen 0 1400x1400x24" ./jade.x86_64 --rendering-driver opengl3 \
+            --resolution 720x1280 -s "$GITHUB_WORKSPACE/tests/screenshot.gd" -- 720 1280 > ../../shots.log 2>&1 || true
+          ls /tmp/shots | wc -l
+          grep -E "SCRIPT ERROR|Failed loading" ../../shots.log || true
+
+      - uses: actions/upload-artifact@v4
+        if: env.lean == 'yes'
+        with:
+          name: capturas
+          path: /tmp/shots/*.png
+          retention-days: 14
 
       - name: Exportar APK
         env:
